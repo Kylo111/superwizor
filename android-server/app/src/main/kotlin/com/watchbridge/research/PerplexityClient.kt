@@ -39,23 +39,24 @@ class PerplexityClient(private val apiKey: String) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = HttpClient(OkHttp) {
         install(io.ktor.client.plugins.HttpTimeout) {
-            requestTimeoutMillis = 120_000
+            requestTimeoutMillis = 300_000 // 5 minutes for pro search
             connectTimeoutMillis = 60_000
-            socketTimeoutMillis = 120_000
+            socketTimeoutMillis = 300_000
         }
         install(ContentNegotiation) { json(json) }
     }
 
     /**
-     * Perform a deep research query using Perplexity sonar model.
+     * Perform a deep research query using Perplexity sonar-pro model.
      *
      * @param prompt The research prompt from the Orchestrator
      * @param filters Optional date/recency filters
      * @return Pair of (response text, list of citation URLs)
      */
     suspend fun search(prompt: String, filters: ResearchFilters?): Pair<String, List<String>> {
-        Log.d(TAG, "Searching Perplexity: '${prompt.take(80)}...' with filters=$filters")
+        Log.d(TAG, "Searching Perplexity (sonar-pro): '${prompt.take(80)}...' with filters=$filters")
 
+        // Validate filters if present
         filters?.validate()
 
         val requestBody = buildRequestBody(prompt, filters)
@@ -73,7 +74,8 @@ class PerplexityClient(private val apiKey: String) {
             throw RuntimeException("Perplexity API error (HTTP ${httpResponse.status.value}): $errorBody")
         }
 
-        val response: JsonObject = json.parseToJsonElement(httpResponse.bodyAsText()).jsonObject
+        val responseText = httpResponse.bodyAsText()
+        val response: JsonObject = json.parseToJsonElement(responseText).jsonObject
         return parseResponse(response)
     }
 
@@ -82,7 +84,7 @@ class PerplexityClient(private val apiKey: String) {
      */
     private fun buildRequestBody(prompt: String, filters: ResearchFilters?): JsonObject =
         buildJsonObject {
-            put("model", "sonar")
+            put("model", "sonar-pro")
 
             // Messages array (OpenAI format)
             put("messages", buildJsonArray {
@@ -96,26 +98,17 @@ class PerplexityClient(private val apiKey: String) {
                 })
             })
 
-            // Web search options (filters)
-            if (filters != null && hasAnyFilter(filters)) {
-                put("web_search_options", buildJsonObject {
-                    filters.searchRecencyFilter?.let {
-                        put("search_recency_filter", it)
-                    }
-                    filters.searchAfterDateFilter?.let {
-                        put("search_after_date_filter", it)
-                    }
-                    filters.searchBeforeDateFilter?.let {
-                        put("search_before_date_filter", it)
-                    }
-                    filters.lastUpdatedAfterFilter?.let {
-                        put("last_updated_after_filter", it)
-                    }
-                    filters.lastUpdatedBeforeFilter?.let {
-                        put("last_updated_before_filter", it)
-                    }
-                })
-            }
+            // Web search options (filters + forced pro search)
+            put("web_search_options", buildJsonObject {
+                put("search_type", "pro") // Force Pro Search
+                if (filters != null) {
+                    filters.searchRecencyFilter?.let { put("search_recency_filter", it) }
+                    filters.searchAfterDateFilter?.let { put("search_after_date_filter", it) }
+                    filters.searchBeforeDateFilter?.let { put("search_before_date_filter", it) }
+                    filters.lastUpdatedAfterFilter?.let { put("last_updated_after_filter", it) }
+                    filters.lastUpdatedBeforeFilter?.let { put("last_updated_before_filter", it) }
+                }
+            })
         }
 
     private fun hasAnyFilter(filters: ResearchFilters): Boolean =
