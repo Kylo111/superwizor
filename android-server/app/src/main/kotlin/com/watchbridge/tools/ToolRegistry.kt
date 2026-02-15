@@ -46,6 +46,8 @@ class ToolRegistry(
             "get_weather" -> settings.toolWeatherEnabled
             "calculate" -> settings.toolCalculatorEnabled
             "list_worker_queue" -> settings.toolWorkerQueueEnabled
+            "deep_research" -> settings.toolDeepResearchEnabled
+            "manage_scheduler" -> settings.toolSchedulerEnabled
             else -> true // Unknown tools enabled by default
         }
     }

@@ -8,7 +8,13 @@ data class AppSettings(
     val geminiApiKey: String = "",
     val openRouterApiKey: String = "",
     val perplexityApiKey: String = "",
+    val jinaApiKey: String = "",
     val googleDirectionsApiKey: String = "",
+    val notionApiKey: String = "",
+    val notionParentPageId: String = "",
+
+    // ──────────── Deep Research Provider ────────────
+    val deepResearchProvider: String = "perplexity",  // "perplexity" | "jina"
 
     // ──────────── Orchestrator Provider & Model ────────────
     val orchestratorProvider: String = "gemini",     // "gemini" | "openrouter"
@@ -35,5 +41,7 @@ data class AppSettings(
     val toolTransportEnabled: Boolean = true,
     val toolWeatherEnabled: Boolean = true,
     val toolCalculatorEnabled: Boolean = true,
-    val toolWorkerQueueEnabled: Boolean = true
+    val toolWorkerQueueEnabled: Boolean = true,
+    val toolDeepResearchEnabled: Boolean = true,
+    val toolSchedulerEnabled: Boolean = true
 )

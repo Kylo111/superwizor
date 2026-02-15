@@ -13,6 +13,8 @@ import com.watchbridge.settings.SettingsManager
 import com.watchbridge.tools.ToolContext
 import com.watchbridge.tools.ToolRegistry
 import com.watchbridge.tools.ToolResult
+import com.watchbridge.workers.AsyncTaskManager
+import com.watchbridge.workers.SchedulerManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,18 +27,23 @@ import java.util.UUID
  *
  * Flow:
  * 1. Receives user command
- * 2. Builds system prompt (with memory, tools, rules)
+ * 2. Builds system prompt (with memory, tools, rules, active task status)
  * 3. Calls LLM
  * 4. If LLM returns tool calls → executes them, feeds results back → repeat (up to MAX_ROUNDS)
  * 5. Extracts memory updates from final response
  * 6. Logs interaction to history
  * 7. Returns final answer
+ *
+ * Long-running tools (e.g. deep_research) are fire-and-forget:
+ * they return immediately with a task-ID and run in background via AsyncTaskManager.
  */
 class OrchestratorEngine(
     private val appContext: Context,
     private val settingsManager: SettingsManager,
     private val memoryManager: MemoryManager,
-    private val toolRegistry: ToolRegistry
+    private val toolRegistry: ToolRegistry,
+    private val asyncTaskManager: AsyncTaskManager,
+    private val schedulerManager: SchedulerManager
 ) {
     companion object {
         private const val TAG = "Orchestrator"
@@ -79,7 +86,7 @@ class OrchestratorEngine(
             val provider = LlmProviderFactory.create(settings.orchestratorProvider, apiKey)
             val llmSettings = createLlmSettings(settings)
 
-            // 1. Build system prompt
+            // 1. Build system prompt (now includes active tasks & schedules)
             val systemPrompt = buildSystemPrompt()
             Log.v(TAG, "System Prompt built (length: ${systemPrompt.length})")
 
@@ -231,12 +238,16 @@ class OrchestratorEngine(
         val userCard = memoryManager.getUserCardAsJson()
         val reflective = memoryManager.getReflectiveMemoryAsMd()
         val metaSummary = memoryManager.getMetaSummary()
+        val activeTasksSummary = asyncTaskManager.buildActiveTasksSummary()
+        val schedulesSummary = schedulerManager.buildSchedulesSummary()
 
         return systemPromptBuilder.build(
             toolDefinitions = toolDefs,
             userCardJson = userCard,
             reflectiveMemory = reflective,
-            metaSummary = metaSummary
+            metaSummary = metaSummary,
+            activeTasksSummary = activeTasksSummary,
+            schedulesSummary = schedulesSummary
         )
     }
 

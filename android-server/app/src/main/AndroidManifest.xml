@@ -33,12 +33,8 @@
         <activity
             android:name=".ui.MessagesActivity"
             android:exported="true"
-            android:launchMode="singleTop">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:launchMode="singleTop"
+            android:parentActivityName=".ui.ChatActivity" />
 
         <service
             android:name=".WatchBridgeService"
@@ -59,13 +55,30 @@
             android:name=".ui.ChatActivity"
             android:exported="true"
             android:label="Orchestrator Chat"
-            android:parentActivityName=".ui.MessagesActivity"
-            android:windowSoftInputMode="adjustResize" />
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".ui.SettingsActivity"
             android:exported="false"
-            android:parentActivityName=".ui.MessagesActivity" />
+            android:parentActivityName=".ui.ChatActivity" />
+
+        <activity
+            android:name=".ui.ReportsActivity"
+            android:exported="false"
+            android:label="Raporty"
+            android:parentActivityName=".ui.ChatActivity" />
+
+        <activity
+            android:name=".ui.MarkdownViewerActivity"
+            android:exported="false"
+            android:label="Raport"
+            android:parentActivityName=".ui.ReportsActivity" />
 
     </application>
 

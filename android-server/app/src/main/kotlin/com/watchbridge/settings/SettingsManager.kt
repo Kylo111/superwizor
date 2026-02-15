@@ -22,7 +22,12 @@ class SettingsManager(private val context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
         val PERPLEXITY_API_KEY = stringPreferencesKey("perplexity_api_key")
+        val JINA_API_KEY = stringPreferencesKey("jina_api_key")
         val GOOGLE_DIRECTIONS_API_KEY = stringPreferencesKey("google_directions_api_key")
+        val NOTION_API_KEY = stringPreferencesKey("notion_api_key")
+        val NOTION_PARENT_PAGE_ID = stringPreferencesKey("notion_parent_page_id")
+
+        val DEEP_RESEARCH_PROVIDER = stringPreferencesKey("deep_research_provider")
 
         val ORCHESTRATOR_PROVIDER = stringPreferencesKey("orchestrator_provider")
         val ORCHESTRATOR_MODEL = stringPreferencesKey("orchestrator_model")
@@ -45,6 +50,8 @@ class SettingsManager(private val context: Context) {
         val TOOL_WEATHER = booleanPreferencesKey("tool_weather_enabled")
         val TOOL_CALCULATOR = booleanPreferencesKey("tool_calculator_enabled")
         val TOOL_WORKER_QUEUE = booleanPreferencesKey("tool_worker_queue_enabled")
+        val TOOL_DEEP_RESEARCH = booleanPreferencesKey("tool_deep_research_enabled")
+        val TOOL_SCHEDULER = booleanPreferencesKey("tool_scheduler_enabled")
     }
 
     // ──────────── Observe settings as Flow ────────────
@@ -53,7 +60,12 @@ class SettingsManager(private val context: Context) {
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             openRouterApiKey = prefs[Keys.OPENROUTER_API_KEY] ?: "",
             perplexityApiKey = prefs[Keys.PERPLEXITY_API_KEY] ?: "",
+            jinaApiKey = prefs[Keys.JINA_API_KEY] ?: "",
             googleDirectionsApiKey = prefs[Keys.GOOGLE_DIRECTIONS_API_KEY] ?: "",
+            notionApiKey = prefs[Keys.NOTION_API_KEY] ?: "",
+            notionParentPageId = prefs[Keys.NOTION_PARENT_PAGE_ID] ?: "",
+
+            deepResearchProvider = prefs[Keys.DEEP_RESEARCH_PROVIDER] ?: "perplexity",
 
             orchestratorProvider = prefs[Keys.ORCHESTRATOR_PROVIDER] ?: "gemini",
             orchestratorModel = prefs[Keys.ORCHESTRATOR_MODEL] ?: "gemini-2.0-flash",
@@ -75,7 +87,9 @@ class SettingsManager(private val context: Context) {
             toolTransportEnabled = prefs[Keys.TOOL_TRANSPORT] ?: false,
             toolWeatherEnabled = prefs[Keys.TOOL_WEATHER] ?: false,
             toolCalculatorEnabled = prefs[Keys.TOOL_CALCULATOR] ?: true,
-            toolWorkerQueueEnabled = prefs[Keys.TOOL_WORKER_QUEUE] ?: true
+            toolWorkerQueueEnabled = prefs[Keys.TOOL_WORKER_QUEUE] ?: true,
+            toolDeepResearchEnabled = prefs[Keys.TOOL_DEEP_RESEARCH] ?: true,
+            toolSchedulerEnabled = prefs[Keys.TOOL_SCHEDULER] ?: true
         )
     }
 
@@ -88,7 +102,12 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.GEMINI_API_KEY] = settings.geminiApiKey
             prefs[Keys.OPENROUTER_API_KEY] = settings.openRouterApiKey
             prefs[Keys.PERPLEXITY_API_KEY] = settings.perplexityApiKey
+            prefs[Keys.JINA_API_KEY] = settings.jinaApiKey
             prefs[Keys.GOOGLE_DIRECTIONS_API_KEY] = settings.googleDirectionsApiKey
+            prefs[Keys.NOTION_API_KEY] = settings.notionApiKey
+            prefs[Keys.NOTION_PARENT_PAGE_ID] = settings.notionParentPageId
+
+            prefs[Keys.DEEP_RESEARCH_PROVIDER] = settings.deepResearchProvider
 
             prefs[Keys.ORCHESTRATOR_PROVIDER] = settings.orchestratorProvider
             prefs[Keys.ORCHESTRATOR_MODEL] = settings.orchestratorModel
@@ -111,6 +130,8 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.TOOL_WEATHER] = settings.toolWeatherEnabled
             prefs[Keys.TOOL_CALCULATOR] = settings.toolCalculatorEnabled
             prefs[Keys.TOOL_WORKER_QUEUE] = settings.toolWorkerQueueEnabled
+            prefs[Keys.TOOL_DEEP_RESEARCH] = settings.toolDeepResearchEnabled
+            prefs[Keys.TOOL_SCHEDULER] = settings.toolSchedulerEnabled
         }
     }
 

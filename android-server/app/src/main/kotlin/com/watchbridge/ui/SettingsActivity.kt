@@ -39,13 +39,17 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var editGeminiKey: TextInputEditText
     private lateinit var editOpenRouterKey: TextInputEditText
     private lateinit var editPerplexityKey: TextInputEditText
+    private lateinit var editJinaKey: TextInputEditText
     private lateinit var editDirectionsKey: TextInputEditText
+    private lateinit var editNotionKey: TextInputEditText
+    private lateinit var editNotionParentPageId: TextInputEditText
 
     // Provider & Model
     private lateinit var spinnerOrchestratorProvider: Spinner
     private lateinit var spinnerOrchestratorModel: Spinner
     private lateinit var spinnerWorkerProvider: Spinner
     private lateinit var spinnerWorkerModel: Spinner
+    private lateinit var spinnerDeepResearchProvider: Spinner
 
     // LLM Params
     private lateinit var sliderTemperature: Slider
@@ -69,6 +73,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var switchWeather: SwitchMaterial
     private lateinit var switchCalculator: SwitchMaterial
     private lateinit var switchWorkerQueue: SwitchMaterial
+    private lateinit var switchDeepResearch: SwitchMaterial
 
     // Buttons
     private lateinit var btnRefreshOrchestratorModels: MaterialButton
@@ -80,6 +85,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private val providerNames = arrayOf("gemini", "openrouter")
     private val providerDisplayNames = arrayOf("Google Gemini", "OpenRouter")
+
+    private val deepResearchProviderNames = arrayOf("perplexity", "jina")
+    private val deepResearchProviderDisplayNames = arrayOf("Perplexity Sonar", "Jina DeepSearch")
 
     // Permission Launchers
     private val requestPermissionLauncher = registerForActivityResult(
@@ -114,13 +122,17 @@ class SettingsActivity : AppCompatActivity() {
         editGeminiKey = findViewById(R.id.editGeminiKey)
         editOpenRouterKey = findViewById(R.id.editOpenRouterKey)
         editPerplexityKey = findViewById(R.id.editPerplexityKey)
+        editJinaKey = findViewById(R.id.editJinaKey)
         editDirectionsKey = findViewById(R.id.editDirectionsKey)
+        editNotionKey = findViewById(R.id.editNotionKey)
+        editNotionParentPageId = findViewById(R.id.editNotionParentPageId)
 
         // Provider & Model
         spinnerOrchestratorProvider = findViewById(R.id.spinnerOrchestratorProvider)
         spinnerOrchestratorModel = findViewById(R.id.spinnerOrchestratorModel)
         spinnerWorkerProvider = findViewById(R.id.spinnerWorkerProvider)
         spinnerWorkerModel = findViewById(R.id.spinnerWorkerModel)
+        spinnerDeepResearchProvider = findViewById(R.id.spinnerDeepResearchProvider)
 
         // LLM Params
         sliderTemperature = findViewById(R.id.sliderTemperature)
@@ -144,6 +156,7 @@ class SettingsActivity : AppCompatActivity() {
         switchWeather = findViewById(R.id.switchWeather)
         switchCalculator = findViewById(R.id.switchCalculator)
         switchWorkerQueue = findViewById(R.id.switchWorkerQueue)
+        switchDeepResearch = findViewById(R.id.switchDeepResearch)
 
         // Buttons
         btnRefreshOrchestratorModels = findViewById(R.id.btnRefreshOrchestratorModels)
@@ -195,6 +208,16 @@ class SettingsActivity : AppCompatActivity() {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {}
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
+
+        // Deep Research Provider spinner
+        val deepResearchAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            deepResearchProviderDisplayNames
+        ).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spinnerDeepResearchProvider.adapter = deepResearchAdapter
     }
 
     private fun setupButtons() {
@@ -256,12 +279,33 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // Location Services
-        val locationSwitches = listOf(switchPlaces, switchNavigation, switchTransport, switchWeather)
+        val locationSwitches = listOf(switchPlaces, switchTransport, switchWeather)
         locationSwitches.forEach { switch ->
             switch.setOnCheckedChangeListener { buttonView, isChecked ->
                 if (isChecked && !hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION)) {
                     buttonView.isChecked = false
                     requestPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }
+            }
+        }
+
+        // Navigation - wymaga dodatkowo uprawnienia SYSTEM_ALERT_WINDOW (dla Android 10+)
+        switchNavigation.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (isChecked) {
+                // Sprawdź lokalizację
+                if (!hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                    buttonView.isChecked = false
+                    requestPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    return@setOnCheckedChangeListener
+                }
+                
+                // Sprawdź uprawnienie do nakładek (wymagane dla nawigacji z tła na Android 10+)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (!Settings.canDrawOverlays(this)) {
+                        buttonView.isChecked = false
+                        Toast.makeText(this, "Nawigacja wymaga uprawnienia 'Wyświetlanie nad innymi aplikacjami'. Kliknij przycisk poniżej, aby je włączyć.", Toast.LENGTH_LONG).show()
+                        openOverlaySettings()
+                    }
                 }
             }
         }
@@ -285,13 +329,20 @@ class SettingsActivity : AppCompatActivity() {
         editGeminiKey.setText(settings.geminiApiKey)
         editOpenRouterKey.setText(settings.openRouterApiKey)
         editPerplexityKey.setText(settings.perplexityApiKey)
+        editJinaKey.setText(settings.jinaApiKey)
         editDirectionsKey.setText(settings.googleDirectionsApiKey)
+        editNotionKey.setText(settings.notionApiKey)
+        editNotionParentPageId.setText(settings.notionParentPageId)
 
         // Provider selection
         val orchIndex = providerNames.indexOf(settings.orchestratorProvider).coerceAtLeast(0)
         spinnerOrchestratorProvider.setSelection(orchIndex)
         val workerIndex = providerNames.indexOf(settings.workerProvider).coerceAtLeast(0)
         spinnerWorkerProvider.setSelection(workerIndex)
+
+        // Deep Research provider selection
+        val drIndex = deepResearchProviderNames.indexOf(settings.deepResearchProvider).coerceAtLeast(0)
+        spinnerDeepResearchProvider.setSelection(drIndex)
 
         // Set model spinners with current model as single item
         setModelSpinner(spinnerOrchestratorModel, settings.orchestratorModel)
@@ -319,6 +370,7 @@ class SettingsActivity : AppCompatActivity() {
         switchWeather.isChecked = settings.toolWeatherEnabled
         switchCalculator.isChecked = settings.toolCalculatorEnabled
         switchWorkerQueue.isChecked = settings.toolWorkerQueueEnabled
+        switchDeepResearch.isChecked = settings.toolDeepResearchEnabled
     }
 
     private fun setModelSpinner(spinner: Spinner, currentModel: String) {
@@ -385,12 +437,17 @@ class SettingsActivity : AppCompatActivity() {
             geminiApiKey = editGeminiKey.text.toString().trim(),
             openRouterApiKey = editOpenRouterKey.text.toString().trim(),
             perplexityApiKey = editPerplexityKey.text.toString().trim(),
+            jinaApiKey = editJinaKey.text.toString().trim(),
             googleDirectionsApiKey = editDirectionsKey.text.toString().trim(),
+            notionApiKey = editNotionKey.text.toString().trim(),
+            notionParentPageId = editNotionParentPageId.text.toString().trim(),
 
             orchestratorProvider = providerNames[spinnerOrchestratorProvider.selectedItemPosition],
             orchestratorModel = spinnerOrchestratorModel.selectedItem?.toString() ?: "gemini-2.0-flash",
             workerProvider = providerNames[spinnerWorkerProvider.selectedItemPosition],
             workerModel = spinnerWorkerModel.selectedItem?.toString() ?: "gemini-2.0-flash",
+
+            deepResearchProvider = deepResearchProviderNames[spinnerDeepResearchProvider.selectedItemPosition],
 
             temperature = sliderTemperature.value,
             maxOutputTokens = sliderMaxTokens.value.toInt(),
@@ -407,7 +464,8 @@ class SettingsActivity : AppCompatActivity() {
             toolTransportEnabled = switchTransport.isChecked,
             toolWeatherEnabled = switchWeather.isChecked,
             toolCalculatorEnabled = switchCalculator.isChecked,
-            toolWorkerQueueEnabled = switchWorkerQueue.isChecked
+            toolWorkerQueueEnabled = switchWorkerQueue.isChecked,
+            toolDeepResearchEnabled = switchDeepResearch.isChecked
         )
 
         lifecycleScope.launch {

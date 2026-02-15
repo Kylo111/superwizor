@@ -36,6 +36,11 @@ class GeminiProvider(private val apiKey: String) : LlmProvider {
     }
 
     private val client = HttpClient(OkHttp) {
+        install(io.ktor.client.plugins.HttpTimeout) {
+            requestTimeoutMillis = 120_000 // 2 minutes
+            connectTimeoutMillis = 60_000
+            socketTimeoutMillis = 120_000
+        }
         install(ContentNegotiation) {
             json(json)
         }

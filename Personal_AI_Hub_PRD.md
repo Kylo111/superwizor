@@ -45,6 +45,19 @@ System składa się z czterech głównych komponentów:
 - NotificationListenerService (odpowiedzi na komunikatory)
 - Kalendarz i Alarmy
 
+#### **AsyncTaskManager (Menedżer Zadań Asynchronicznych)**
+- Zarządza długotrwałymi zadaniami w trybie fire-and-forget
+- Śledzi status zadań: RUNNING / COMPLETED / FAILED
+- Orkiestrator zleca zadanie i natychmiast odpowiada użytkownikowi
+- Użytkownik może dopytać o status w dowolnym momencie
+- In-memory ConcurrentHashMap — zadania nie przeżywają restartu procesu
+
+#### **SchedulerManager (Menedżer Cyklicznych Zadań)**
+- Zarządza powtarzalnymi zadaniami przez Android WorkManager
+- Obsługuje: create / list / pause / resume / cancel
+- Minimalna częstotliwość: co 15 minut (ograniczenie WorkManager)
+- Orkiestrator ustawia schedulery na polecenie użytkownika
+
 ---
 
 ## 3. Stos Technologiczny
@@ -194,6 +207,35 @@ Wysyłanie SMS przez `SmsManager`
 
 #### **NavigationWorker**
 Uruchomienie Google Maps przez Intent
+
+### 6.3. Wzorzec Fire-and-Forget (Długotrwałe Workery)
+
+Workery, które mogą trwać minuty (np. Deep Research), działają w trybie **fire-and-forget**:
+
+1. Orkiestrator wywołuje tool `deep_research`
+2. Tool waliduje parametry synchronicznie (< 1s)
+3. Tool zleca badanie do `AsyncTaskManager` → dostaje `taskId`
+4. Tool zwraca `ToolResult.success("Zlecono badanie, ID: abc123")` natychmiast
+5. Orkiestrator odpowiada użytkownikowi: "Badanie zlecone, trwa w tle"
+6. Badanie kontynuuje się w tle (5-15 min)
+7. Użytkownik może zapytać o status: `list_worker_queue(task_id="abc123")`
+
+**Orkiestrator NIE czeka na wynik** — odpowiada natychmiast.
+
+### 6.4. Status Tracking
+
+Orkiestrator zna status wszystkich zadań dzięki:
+- **AsyncTaskManager.buildActiveTasksSummary()** → wstrzykiwane do System Prompt
+- **WorkerQueueTool** → narzędzie do odpytywania statusu na żądanie użytkownika
+- Każde zadanie: `taskId, workerName, description, status, createdAt, result/error`
+
+### 6.5. Scheduler (Cykliczne Zadania)
+
+Orkiestrator może ustawiać cykliczne uruchamianie workerów:
+- **ManageSchedulerTool** → narzędzie LLM do create/list/pause/resume/cancel
+- **SchedulerManager** → wrapper na Android WorkManager (PeriodicWorkRequest)
+- Minimum co 15 minut (ograniczenie WorkManager)
+- Orkiestrator zna listę aktywnych schedulerów (wstrzykiwana w System Prompt)
 
 ---
 
@@ -478,6 +520,8 @@ AccessibilityService ma dostęp do Node Tree (drzewa widoków) aplikacji:
 - Poranny Briefing
 - Health Connect integration
 - Cykliczne workery (OLX scraping)
+- SchedulerManager z pełnym dispatch do workerów
+- Notyfikacja po zakończeniu long-running task
 
 ---
 

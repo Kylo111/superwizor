@@ -1,5 +1,10 @@
 package com.watchbridge.ui
 
+import android.content.Intent
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -27,9 +32,39 @@ class ChatAdapter : ListAdapter<InteractionHistoryEntity, ChatAdapter.ChatViewHo
         private val assistantMessageView: TextView = itemView.findViewById(R.id.assistantMessage)
         private val toolInfoView: TextView = itemView.findViewById(R.id.toolInfo)
 
+        // Pattern to find report file paths in assistant messages
+        private val reportPathPattern = Regex("""📁 Plik lokalny: (.+\.md)""")
+
         fun bind(item: InteractionHistoryEntity) {
             userMessageView.text = item.userMessage
-            assistantMessageView.text = item.assistantResponse
+
+            // Check for report paths and make them clickable
+            val response = item.assistantResponse
+            val match = reportPathPattern.find(response)
+            if (match != null) {
+                val filePath = match.groupValues[1].trim()
+                val spannable = SpannableString(response)
+                val pathStart = match.range.first + "📁 Plik lokalny: ".length
+                val pathEnd = match.range.last + 1
+
+                spannable.setSpan(
+                    object : ClickableSpan() {
+                        override fun onClick(widget: View) {
+                            val context = widget.context
+                            val intent = Intent(context, MarkdownViewerActivity::class.java)
+                            intent.putExtra(MarkdownViewerActivity.EXTRA_FILE_PATH, filePath)
+                            context.startActivity(intent)
+                        }
+                    },
+                    pathStart,
+                    pathEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                assistantMessageView.text = spannable
+                assistantMessageView.movementMethod = LinkMovementMethod.getInstance()
+            } else {
+                assistantMessageView.text = response
+            }
 
             if (!item.toolsUsed.isNullOrEmpty()) {
                 toolInfoView.visibility = View.VISIBLE
@@ -38,7 +73,6 @@ class ChatAdapter : ListAdapter<InteractionHistoryEntity, ChatAdapter.ChatViewHo
                 toolInfoView.visibility = View.GONE
             }
 
-            // Optional: highlight sentiment or success/failure
             if (!item.success) {
                 assistantMessageView.text = "❌ BŁĄD: ${item.assistantResponse}"
             }

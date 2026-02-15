@@ -20,6 +20,8 @@ import com.watchbridge.orchestrator.OrchestratorEngine
 import com.watchbridge.settings.SettingsManager
 import com.watchbridge.tools.ToolRegistryFactory
 import com.watchbridge.ui.MessagesActivity
+import com.watchbridge.workers.AsyncTaskManager
+import com.watchbridge.workers.SchedulerManager
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.call
@@ -48,6 +50,8 @@ class WatchBridgeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var messageRepository: MessageRepository
     private lateinit var orchestratorEngine: OrchestratorEngine
+    private lateinit var asyncTaskManager: AsyncTaskManager
+    private lateinit var schedulerManager: SchedulerManager
     private var server: io.ktor.server.engine.ApplicationEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -65,17 +69,27 @@ class WatchBridgeService : Service() {
         val database = AppDatabase.getDatabase(this)
         messageRepository = MessageRepository(database.messageDao())
 
+        // Initialize async infrastructure
+        asyncTaskManager = AsyncTaskManager()
+        schedulerManager = SchedulerManager(applicationContext)
+
         // Initialize Orchestrator
         val memoryRepository = MemoryRepository(database.memoryDao())
         val settingsManager = SettingsManager(this)
         val memoryManager = MemoryManager(memoryRepository)
-        val toolRegistry = ToolRegistryFactory.create { settingsManager.getSettings() }
+        val toolRegistry = ToolRegistryFactory.create(
+            asyncTaskManager = asyncTaskManager,
+            schedulerManager = schedulerManager,
+            settingsProvider = { settingsManager.getSettings() }
+        )
 
         orchestratorEngine = OrchestratorEngine(
             appContext = applicationContext,
             settingsManager = settingsManager,
             memoryManager = memoryManager,
-            toolRegistry = toolRegistry
+            toolRegistry = toolRegistry,
+            asyncTaskManager = asyncTaskManager,
+            schedulerManager = schedulerManager
         )
 
         createNotificationChannels()
@@ -92,11 +106,6 @@ class WatchBridgeService : Service() {
             val replyText = remoteInput?.getCharSequence(KEY_TEXT_REPLY)?.toString()
 
             if (!replyText.isNullOrBlank()) {
-                // Determine session ID? For notification reply, treat as new command or continue default?
-                // Ideally continue last session if possible, but Orchestrator handles sessions.
-                // We'll treat as new command for simplicity or reuse context if Orchestrator supports it.
-                // Orchestrator creates new session ID by default.
-                
                 serviceScope.launch {
                     val result = orchestratorEngine.processCommand(replyText)
                     showOrchestratorNotification(result.response)
@@ -159,7 +168,11 @@ class WatchBridgeService : Service() {
     }
 
     private fun startServer() {
-        server = embeddedServer(Netty, port = SERVER_PORT) {
+        server = embeddedServer(Netty, port = SERVER_PORT, configure = {
+            // LLM calls + tool rounds can take 30-60s
+            responseWriteTimeoutSeconds = 120
+            requestReadTimeoutSeconds = 30
+        }) {
             install(ContentNegotiation) {
                 json(Json {
                     ignoreUnknownKeys = true

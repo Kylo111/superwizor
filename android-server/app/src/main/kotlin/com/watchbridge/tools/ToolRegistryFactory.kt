@@ -6,6 +6,7 @@ import com.watchbridge.tools.impl.AddShoppingItemTool
 import com.watchbridge.tools.impl.AddTodoTool
 import com.watchbridge.tools.impl.CalculatorTool
 import com.watchbridge.tools.impl.CompleteTodoTool
+import com.watchbridge.tools.impl.DeepResearchTool
 import com.watchbridge.tools.impl.GetDirectionsTool
 import com.watchbridge.tools.impl.GetLocationTool
 import com.watchbridge.tools.impl.GetWeatherTool
@@ -13,19 +14,27 @@ import com.watchbridge.tools.impl.ListCalendarEventsTool
 import com.watchbridge.tools.impl.ListContactsTool
 import com.watchbridge.tools.impl.ListShoppingTool
 import com.watchbridge.tools.impl.ListTodosTool
+import com.watchbridge.tools.impl.ManageSchedulerTool
 import com.watchbridge.tools.impl.MarkBoughtTool
 import com.watchbridge.tools.impl.NavigateToTool
 import com.watchbridge.tools.impl.SearchPlacesTool
 import com.watchbridge.tools.impl.SendSmsTool
 import com.watchbridge.tools.impl.SetAlarmTool
 import com.watchbridge.tools.impl.WorkerQueueTool
+import com.watchbridge.workers.AsyncTaskManager
+import com.watchbridge.workers.SchedulerManager
 
 /**
  * Creates a ToolRegistry with all available tools.
+ * Injects AsyncTaskManager and SchedulerManager into tools that need them.
  */
 object ToolRegistryFactory {
 
-    fun create(settingsProvider: suspend () -> AppSettings): ToolRegistry {
+    fun create(
+        asyncTaskManager: AsyncTaskManager,
+        schedulerManager: SchedulerManager,
+        settingsProvider: suspend () -> AppSettings
+    ): ToolRegistry {
         val allTools = listOf(
             // SMS & Contacts
             SendSmsTool(),
@@ -53,8 +62,12 @@ object ToolRegistryFactory {
             GetWeatherTool(),
             // Calculator
             CalculatorTool(),
-            // Worker Queue
-            WorkerQueueTool()
+            // Worker Queue (real status tracking)
+            WorkerQueueTool(asyncTaskManager, schedulerManager),
+            // Scheduler Management
+            ManageSchedulerTool(schedulerManager),
+            // Deep Research (fire-and-forget via AsyncTaskManager)
+            DeepResearchTool(asyncTaskManager)
         )
 
         return ToolRegistry(allTools, settingsProvider)

@@ -2,8 +2,10 @@ package com.watchbridge.tools.impl
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import com.watchbridge.tools.Tool
@@ -15,6 +17,7 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -36,6 +39,17 @@ class NavigateToTool : Tool {
                 ?: return ToolResult.failure("Brak celu")
             val mode = args["mode"]?.jsonPrimitive?.content ?: "driving"
 
+            // Sprawdź uprawnienie do wyświetlania nakładek (wymagane dla Android 10+ do uruchamiania aktywności z tła)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                if (!Settings.canDrawOverlays(context.appContext)) {
+                    return ToolResult.failure(
+                        "Brak uprawnienia SYSTEM_ALERT_WINDOW. " +
+                        "Aplikacja nie może uruchomić nawigacji z tła. " +
+                        "Włącz uprawnienie 'Wyświetlanie nad innymi aplikacjami' w ustawieniach systemowych."
+                    )
+                }
+            }
+
             val modeCode = when (mode) {
                 "walking" -> "w"
                 "bicycling" -> "b"
@@ -51,16 +65,21 @@ class NavigateToTool : Tool {
 
             Log.i("NavigateToTool", "Uruchamiam nawigację do: $destination (tryb: $modeCode)")
             
+            // Użyj CompletableDeferred aby poczekać na wynik z Handlera
+            val resultDeferred = CompletableDeferred<ToolResult>()
+            
             Handler(Looper.getMainLooper()).post {
                 try {
                     context.appContext.startActivity(intent)
                     Toast.makeText(context.appContext, "Uruchamiam nawigację: $destination", Toast.LENGTH_LONG).show()
+                    resultDeferred.complete(ToolResult.success("🗺 Nawigacja do: $destination (tryb: $mode)"))
                 } catch (e: Exception) {
-                    Log.e("NavigateToTool", "Błąd przy startActivity: ${e.message}")
+                    Log.e("NavigateToTool", "Błąd przy startActivity: ${e.message}", e)
+                    resultDeferred.complete(ToolResult.failure("Nie udało się uruchomić nawigacji: ${e.message}"))
                 }
             }
 
-            ToolResult.success("🗺 Nawigacja do: $destination (tryb: $mode)")
+            resultDeferred.await()
         } catch (e: Exception) {
             ToolResult.failure("Błąd nawigacji: ${e.message}")
         }
@@ -118,6 +137,10 @@ class GetDirectionsTool : Tool {
             val startAddr = leg["start_address"]?.jsonPrimitive?.content ?: origin
             val endAddr = leg["end_address"]?.jsonPrimitive?.content ?: destination
 
+            // Extract departure/arrival times
+            val departureTime = leg["departure_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
+            val arrivalTime = leg["arrival_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
+
             val steps = leg["steps"]?.jsonArray?.mapNotNull { step ->
                 val stepObj = step.jsonObject
                 val instruction = stepObj["html_instructions"]?.jsonPrimitive?.content
@@ -128,13 +151,28 @@ class GetDirectionsTool : Tool {
                 val lineName = line?.get("short_name")?.jsonPrimitive?.content
                     ?: line?.get("name")?.jsonPrimitive?.content
 
-                val prefix = if (lineName != null) "🚌 $lineName: " else "🚶 "
-                "$prefix$instruction ($stepDuration)"
+                // Extract per-step departure/arrival
+                val stepDepartTime = transitDetails?.get("departure_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
+                val stepArriveTime = transitDetails?.get("arrival_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
+                val departStop = transitDetails?.get("departure_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
+                val arriveStop = transitDetails?.get("arrival_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
+                val numStops = transitDetails?.get("num_stops")?.jsonPrimitive?.content
+
+                if (lineName != null) {
+                    val timeInfo = if (stepDepartTime != null && stepArriveTime != null) " [$stepDepartTime → $stepArriveTime]" else ""
+                    val stopsInfo = if (numStops != null) " ($numStops przyst.)" else ""
+                    val fromTo = if (departStop != null && arriveStop != null) " z $departStop do $arriveStop" else ""
+                    "🚌 $lineName:$timeInfo$fromTo$stopsInfo ($stepDuration)"
+                } else {
+                    "🚶 $instruction ($stepDuration)"
+                }
             }
 
             val result = buildString {
                 appendLine("🗺 Trasa: $startAddr → $endAddr")
-                appendLine("⏱ Czas: $duration | 📏 Dystans: $distance")
+                if (departureTime != null) appendLine("🕐 Odjazd: $departureTime")
+                if (arrivalTime != null) appendLine("🏁 Przyjazd: $arrivalTime")
+                appendLine("⏱ Czas podróży: $duration | 📏 Dystans: $distance")
                 if (steps != null) {
                     appendLine("\nKroki:")
                     steps.forEach { appendLine("  $it") }

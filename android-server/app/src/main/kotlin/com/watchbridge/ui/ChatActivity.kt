@@ -1,23 +1,32 @@
 package com.watchbridge.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.textfield.TextInputEditText
 import com.watchbridge.R
+import com.watchbridge.WatchBridgeService
 import com.watchbridge.data.AppDatabase
 import com.watchbridge.data.memory.MemoryRepository
 import com.watchbridge.orchestrator.MemoryManager
 import com.watchbridge.orchestrator.OrchestratorEngine
 import com.watchbridge.settings.SettingsManager
 import com.watchbridge.tools.ToolRegistryFactory
+import com.watchbridge.workers.AsyncTaskManager
+import com.watchbridge.workers.SchedulerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -30,9 +39,13 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var memoryRepository: MemoryRepository
 
     private lateinit var recyclerView: RecyclerView
-    private lateinit var inputEdit: EditText
+    private lateinit var inputEdit: TextInputEditText
     private lateinit var sendButton: ImageButton
     private lateinit var progressBar: ProgressBar
+
+    companion object {
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1001
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,20 +56,47 @@ class ChatActivity : AppCompatActivity() {
         memoryRepository = MemoryRepository(db.memoryDao())
         val settingsManager = SettingsManager(this)
         val memoryManager = MemoryManager(memoryRepository)
-        val toolRegistry = ToolRegistryFactory.create { settingsManager.getSettings() }
+        val asyncTaskManager = AsyncTaskManager()
+        val schedulerManager = SchedulerManager(applicationContext)
+        val toolRegistry = ToolRegistryFactory.create(
+            asyncTaskManager = asyncTaskManager,
+            schedulerManager = schedulerManager,
+            settingsProvider = { settingsManager.getSettings() }
+        )
 
         orchestrator = OrchestratorEngine(
             appContext = applicationContext,
             settingsManager = settingsManager,
             memoryManager = memoryManager,
-            toolRegistry = toolRegistry
+            toolRegistry = toolRegistry,
+            asyncTaskManager = asyncTaskManager,
+            schedulerManager = schedulerManager
         )
 
         initViews()
+        checkPermissions()
+        startService()
         observeHistory()
     }
 
     private fun initViews() {
+        // Toolbar with settings menu
+        val toolbar = findViewById<MaterialToolbar>(R.id.chatToolbar)
+        toolbar.inflateMenu(R.menu.main_menu)
+        toolbar.setOnMenuItemClickListener { menuItem ->
+            when (menuItem.itemId) {
+                R.id.action_reports -> {
+                    startActivity(Intent(this, ReportsActivity::class.java))
+                    true
+                }
+                R.id.action_settings -> {
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                    true
+                }
+                else -> false
+            }
+        }
+
         recyclerView = findViewById(R.id.chatRecyclerView)
         inputEdit = findViewById(R.id.messageInput)
         sendButton = findViewById(R.id.sendButton)
@@ -76,8 +116,26 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private fun checkPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    NOTIFICATION_PERMISSION_REQUEST_CODE
+                )
+            }
+        }
+    }
+
+    private fun startService() {
+        val serviceIntent = Intent(this, WatchBridgeService::class.java)
+        ContextCompat.startForegroundService(this, serviceIntent)
+    }
+
     private fun sendMessage(text: String) {
-        inputEdit.text.clear()
+        inputEdit.text?.clear()
         progressBar.visibility = View.VISIBLE
         sendButton.isEnabled = false
 
@@ -111,22 +169,22 @@ class ChatActivity : AppCompatActivity() {
     private fun observeHistory() {
         lifecycleScope.launch {
             memoryRepository.observeInteractions().collectLatest { history ->
-                // Sort by timestamp if needed (IDs are autoincrement so higher ID = later)
-                // But Dao getAllInteractions usually returns ordered list.
-                // Assuming Dao returns newest first or last?
-                // Let's check MemoryDao.observeInteractions implementation or assumption.
-                // Usually newest first (DESC) for chat logs? Or oldest first (ASC) for chat view?
-                // Chat view needs oldest at top (ASC).
-                // If Dao returns DESC, we reverse it.
-                // Let's assume ASC for now or handle it.
-                // Dao `observeInteractions` implementation: @Query("SELECT * FROM interaction_history ORDER BY id ASC")
-                // I need to verify that in MemoryDao.kt.
-                
                 adapter.submitList(history.reversed())
                 if (history.isNotEmpty()) {
                     recyclerView.scrollToPosition(history.size - 1)
                 }
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
+            // Permission handled, continue
         }
     }
 }

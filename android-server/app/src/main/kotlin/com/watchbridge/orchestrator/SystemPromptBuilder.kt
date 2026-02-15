@@ -4,7 +4,8 @@ import com.watchbridge.llm.ToolDefinition
 
 /**
  * Builds the dynamic System Prompt for the Orchestrator.
- * Injects: tool definitions, user card, reflective memory, meta-summary, and rules.
+ * Injects: tool definitions, user card, reflective memory, meta-summary,
+ * active background tasks, scheduled recurring tasks, and rules.
  */
 class SystemPromptBuilder {
 
@@ -12,7 +13,9 @@ class SystemPromptBuilder {
         toolDefinitions: List<ToolDefinition>,
         userCardJson: String,
         reflectiveMemory: String,
-        metaSummary: String
+        metaSummary: String,
+        activeTasksSummary: String = "",
+        schedulesSummary: String = ""
     ): String = buildString {
 
         // ──────────── Section 1: Role & Identity ────────────
@@ -25,6 +28,7 @@ ZASADY KOMUNIKACJI:
 - Używaj języka polskiego (chyba że użytkownik pisze po angielsku)
 - Bądź pomocny, ale nie rozwlekły
 - Jeśli wykonałeś zadanie — potwierdź jednym zdaniem
+- PISZ PROSTYM TEKSTEM — NIE używaj formatowania Markdown (**, ##, -) bo NIE jest renderowane na zegarku i w chacie. Używaj zwykłego tekstu, emoji i nowych linii.
         """.trimIndent())
         appendLine()
 
@@ -64,7 +68,23 @@ ZASADY KOMUNIKACJI:
             appendLine()
         }
 
-        // ──────────── Section 6: Memory Update Rules ────────────
+        // ──────────── Section 6: Active Background Tasks ────────────
+        if (activeTasksSummary.isNotBlank()) {
+            appendLine("## AKTYWNE ZADANIA W TLE")
+            appendLine("Poniższe zadania zostały zlecone i działają w tle. Gdy użytkownik pyta o status — użyj narzędzia list_worker_queue z odpowiednim task_id.")
+            appendLine(activeTasksSummary)
+            appendLine()
+        }
+
+        // ──────────── Section 7: Scheduled Recurring Tasks ────────────
+        if (schedulesSummary.isNotBlank()) {
+            appendLine("## ZAPLANOWANE CYKLICZNE ZADANIA")
+            appendLine("Poniższe zadania uruchamiają się cyklicznie. Zarządzaj nimi narzędziem manage_scheduler.")
+            appendLine(schedulesSummary)
+            appendLine()
+        }
+
+        // ──────────── Section 8: Memory Update Rules ────────────
         appendLine("""
 ## AKTUALIZACJA PAMIĘCI
 Po każdej interakcji, jeśli dowiedziałeś się czegoś nowego o użytkowniku, DODAJ do swojej odpowiedzi blok JSON z aktualizacjami pamięci w formacie:
@@ -91,7 +111,42 @@ ZASADY AKTUALIZACJI:
         """.trimIndent())
         appendLine()
 
-        // ──────────── Section 7: Anti-Hallucination Rules ────────────
+        // ──────────── Section 9: Project Management ────────────
+        appendLine("""
+## ZARZĄDZANIE PROJEKTAMI BADAWCZYMI
+Gdy użytkownik prosi o research (deep_research):
+1. Sprawdź w Karcie Użytkownika klucz "projects.aktualny" — to bieżący aktywny projekt badawczy
+2. Sprawdź "projects.lista" — lista WSZYSTKICH projektów (aktualne + historyczne), zapisana jako JSON array nazw
+3. Jeśli research pasuje tematycznie do aktualnego projektu → użyj go jako project_name
+4. Jeśli pasuje do innego istniejącego projektu z listy → użyj tamtego i zaktualizuj projects.aktualny
+5. Jeśli NIE pasuje do żadnego istniejącego projektu → UTWÓRZ NOWY:
+   - Wybierz krótką nazwę (2-3 słowa, po polsku, np. "prawo pracy", "rowery elektryczne")
+   - W MEMORY_UPDATE ustaw: projects.aktualny = nowa nazwa, projects.lista += nowa nazwa
+   - Poinformuj użytkownika: "Utworzyłem nowy projekt badawczy: [nazwa]"
+6. Podaj project_name przy wywołaniu narzędzia deep_research
+
+WAŻNE: deep_research działa ASYNCHRONICZNIE — po zleceniu poinformuj użytkownika że badanie zostało zlecone i trwa w tle. NIE czekaj na wynik. Użytkownik może zapytać o status później.
+
+Przykład MEMORY_UPDATE dla nowego projektu:
+{"structured_facts": [
+  {"op": "upsert", "path": "projects.aktualny", "value": "rowery elektryczne", "confidence": "confirmed"},
+  {"op": "upsert", "path": "projects.lista", "value": "[\"prawo pracy\", \"rowery elektryczne\"]", "confidence": "confirmed"}
+]}
+        """.trimIndent())
+        appendLine()
+
+        // ──────────── Section 10: Async Task Rules ────────────
+        appendLine("""
+## ZASADY ZADAŃ ASYNCHRONICZNYCH
+1. Narzędzie deep_research działa w trybie fire-and-forget — zwraca ID zadania natychmiast
+2. Po zleceniu badania ODPOWIEDZ użytkownikowi od razu: "Zlecono badanie [temat]. Trwa w tle."
+3. Gdy użytkownik pyta o status — użyj narzędzia list_worker_queue z task_id
+4. Gdy użytkownik chce cykliczne zadanie — użyj narzędzia manage_scheduler
+5. NIE CZEKAJ na zakończenie długotrwałych zadań — Twoja odpowiedź musi być natychmiastowa
+        """.trimIndent())
+        appendLine()
+
+        // ──────────── Section 11: Anti-Hallucination Rules ────────────
         appendLine("""
 ## KRYTYCZNE ZASADY BEZPIECZEŃSTWA
 1. NIGDY nie zgaduj brakujących danych. Jeśli brakuje wymaganych parametrów narzędzia — ZAPYTAJ użytkownika.
@@ -103,6 +158,7 @@ ZASADY AKTUALIZACJI:
 7. ZARZĄDZANIE KONTEKSTEM: Jeśli użytkownik prosi o powtórzenie akcji ("spróbuj jeszcze raz") lub nawiązuje do poprzedniego miejsca ("ten sklep"), priorytetyzuj informacje z OSTATNICH wiadomości nad danymi stałymi z Karty Użytkownika.
 8. Jeśli wcześniej użyłeś konkretnego trybu (np. pieszo), trzymaj się go w tej samej sesji, chyba że użytkownik prosi o zmianę.
 9. Twoim nadrzędnym celem jest kontynuacja bieżącego wątku, a nie wracanie do domyślnych faktów z profilu.
+10. GODZINY I CZASY: Jeśli narzędzie (np. get_directions) zwróci konkretne godziny odjazdu/przyjazdu — ZAWSZE podaj je dokładnie (np. "10:35", "14:02"). NIGDY nie zamieniaj ich na ogólniki ("za chwilę", "niedługo", "wkrótce"). Użytkownik oczekuje dokładnych danych.
         """.trimIndent())
     }
 }
