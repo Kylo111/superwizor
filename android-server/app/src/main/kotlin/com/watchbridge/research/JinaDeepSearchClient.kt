@@ -49,6 +49,9 @@ class JinaDeepSearchClient(private val apiKey: String) {
                 readTimeout(TIMEOUT_MINUTES, TimeUnit.MINUTES)
                 writeTimeout(60, TimeUnit.SECONDS)
                 callTimeout(TIMEOUT_MINUTES, TimeUnit.MINUTES)
+                // Ping to keep NAT/Firewall open during long idle "thinking" time
+                pingInterval(30, TimeUnit.SECONDS)
+                retryOnConnectionFailure(true)
             }
         }
         install(io.ktor.client.plugins.HttpTimeout) {

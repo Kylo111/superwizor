@@ -3,8 +3,11 @@ package com.watchbridge.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ProgressBar
@@ -76,6 +79,7 @@ class ChatActivity : AppCompatActivity() {
         initViews()
         checkPermissions()
         startService()
+        checkBatteryOptimization()
         observeHistory()
     }
 
@@ -132,6 +136,30 @@ class ChatActivity : AppCompatActivity() {
     private fun startService() {
         val serviceIntent = Intent(this, WatchBridgeService::class.java)
         ContextCompat.startForegroundService(this, serviceIntent)
+    }
+
+    /**
+     * Prompt the user to disable battery optimization for this app.
+     * Without this, aggressive ROMs (Samsung, Xiaomi, Huawei) may kill
+     * the foreground service after a few hours of inactivity.
+     */
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun checkBatteryOptimization() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this,
+                    "Wyłącz optymalizację baterii dla Watch Bridge w ustawieniach systemu.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun sendMessage(text: String) {

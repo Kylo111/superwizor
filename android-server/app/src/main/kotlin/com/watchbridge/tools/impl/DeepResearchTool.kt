@@ -111,7 +111,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
 
             val settings = context.settings
             val deepResearchProvider = settings.deepResearchProvider
-            val reasoningEffort = args["reasoning_effort"]?.jsonPrimitive?.content ?: "high"
+            val reasoningEffort = args["reasoning_effort"]?.jsonPrimitive?.content ?: "medium"
             val projectName = args["project_name"]?.jsonPrimitive?.content ?: "ogolne"
 
             // Parse filters (validated up-front, before async dispatch)
@@ -143,19 +143,32 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
             Log.i(TAG, "Submitting deep research (fire-and-forget): '${researchPrompt.take(80)}...' provider=$deepResearchProvider project=$projectName")
 
             // ── Submit to AsyncTaskManager — returns immediately ──
+            // ── Submit to AsyncTaskManager — returns immediately ──
             val taskId = asyncTaskManager.submitTask(
+                context = context.appContext,
                 workerName = "deep_research",
                 description = researchPrompt.take(100)
             ) {
                 // This block runs in background coroutine
-                executeResearch(
-                    context = context,
-                    researchPrompt = researchPrompt,
-                    deepResearchProvider = deepResearchProvider,
-                    reasoningEffort = reasoningEffort,
-                    projectName = projectName,
-                    filters = filters
-                )
+                try {
+                    executeResearch(
+                        context = context,
+                        researchPrompt = researchPrompt,
+                        deepResearchProvider = deepResearchProvider,
+                        reasoningEffort = reasoningEffort,
+                        projectName = projectName,
+                        filters = filters
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Deep research FAILED", e)
+                    sendNotification(
+                        context.appContext,
+                        "Błąd raportu: $projectName",
+                        "Nie udało się wygenerować raportu: ${e.message?.take(100)}",
+                        null
+                    )
+                    throw e
+                }
             }
 
             ToolResult.success(
@@ -258,8 +271,53 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
 
         val summary = buildResultSummary(result)
         Log.i(TAG, "Deep research complete: $summary")
+        
+        // Notify user
+        sendNotification(
+            context.appContext,
+            "Raport gotowy: $projectName",
+            "Badanie zakończone. Kliknij, aby zobaczyć raport.",
+            localPath
+        )
+
         return summary
     }
+
+    private fun sendNotification(context: android.content.Context, title: String, message: String, filePath: String?) {
+        val notificationManager = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val channelId = "watch_bridge_channel_v2" // Must match WatchBridgeService.CHANNEL_ID
+
+        val intent = if (filePath != null) {
+            // Open ReportsActivity with specific project/file if possible, or just ReportsActivity
+            // For now, let's just open ReportsActivity
+            android.content.Intent(context, com.watchbridge.ui.ReportsActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        } else {
+             android.content.Intent(context, com.watchbridge.ui.ChatActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        }
+
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = androidx.core.app.NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info) // Replace with app icon if available
+            .setContentTitle(title)
+            .setContentText(message)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .build()
+
+        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
+    }
+
 
     // ──────────── Helpers (unchanged) ────────────
 

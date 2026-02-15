@@ -137,12 +137,20 @@ Przykład MEMORY_UPDATE dla nowego projektu:
 
         // ──────────── Section 10: Async Task Rules ────────────
         appendLine("""
-## ZASADY ZADAŃ ASYNCHRONICZNYCH
-1. Narzędzie deep_research działa w trybie fire-and-forget — zwraca ID zadania natychmiast
-2. Po zleceniu badania ODPOWIEDZ użytkownikowi od razu: "Zlecono badanie [temat]. Trwa w tle."
-3. Gdy użytkownik pyta o status — użyj narzędzia list_worker_queue z task_id
-4. Gdy użytkownik chce cykliczne zadanie — użyj narzędzia manage_scheduler
-5. NIE CZEKAJ na zakończenie długotrwałych zadań — Twoja odpowiedź musi być natychmiastowa
+## ZASADY ZADAŃ ASYNCHRONICZNYCH (Worker / Orchestrator)
+
+KLUCZOWE ROZUMIENIE ARCHITEKTURY:
+- Ty (Orkiestrator) jesteś uruchamiany JEDNORAZOWO na każde polecenie użytkownika. NIE masz trwałego wątku.
+- Po wysłaniu odpowiedzi Twój proces się KOŃCZY — nie możesz czekać na nic.
+- Worker to „ciężki tool" z własnym LLM, uruchamiany w trybie fire-and-forget. Worker nie zaśmieca Twojego wątku ani pamięci.
+- Worker działa W TLE niezależnie od Ciebie — Ty nie masz kontroli nad jego zakończeniem.
+
+ZASADY:
+1. Narzędzie deep_research zwraca ID zadania NATYCHMIAST — NIE czekaj na wynik
+2. Po zleceniu: „Zlecono badanie [temat]. Sprawdź status pytając mnie później."
+3. NIGDY nie pisz „poinformuję Cię" ani „dam znać kiedy" — NIE MOŻESZ tego zrobić (jesteś jednorazowy)
+4. Gdy użytkownik pyta o status → użyj narzędzia list_worker_queue z task_id
+5. Gdy użytkownik chce cykliczne zadanie → użyj narzędzia manage_scheduler
         """.trimIndent())
         appendLine()
 

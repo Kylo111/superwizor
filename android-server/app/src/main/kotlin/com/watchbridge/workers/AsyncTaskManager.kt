@@ -36,7 +36,12 @@ class AsyncTaskManager {
      * Fire-and-forget: launches [block] in a background coroutine,
      * returns a task-ID immediately.
      */
+    /**
+     * Fire-and-forget: launches [block] in a background coroutine with a partial WakeLock.
+     * Returns a task-ID immediately.
+     */
     fun submitTask(
+        context: android.content.Context,
         workerName: String,
         description: String,
         block: suspend () -> String   // returns result text on success
@@ -53,23 +58,35 @@ class AsyncTaskManager {
         Log.i(TAG, "Task submitted: $taskId, worker=$workerName, desc='${description.take(60)}'")
 
         scope.launch {
+            val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            val wakeLock = powerManager.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                "WatchBridge:Task:$taskId"
+            )
+            // Acquire wake lock for max 45 minutes
+            wakeLock.acquire(45 * 60 * 1000L)
+
             try {
                 val result = block()
-                tasks[taskId] = entry.copy(
+                tasks[taskId] = tasks[taskId]?.copy(
                     status = TaskStatus.COMPLETED,
                     completedAt = System.currentTimeMillis(),
                     result = result
-                )
+                ) ?: entry // fallback just in case
                 Log.i(TAG, "Task completed: $taskId ($workerName)")
             } catch (e: Exception) {
-                tasks[taskId] = entry.copy(
+                tasks[taskId] = tasks[taskId]?.copy(
                     status = TaskStatus.FAILED,
                     completedAt = System.currentTimeMillis(),
                     error = e.message ?: "Unknown error"
-                )
+                ) ?: entry
                 Log.e(TAG, "Task failed: $taskId ($workerName)", e)
+            } finally {
+                if (wakeLock.isHeld) {
+                    wakeLock.release()
+                }
+                trimHistory()
             }
-            trimHistory()
         }
 
         return taskId

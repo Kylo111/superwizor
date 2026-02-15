@@ -1,5 +1,6 @@
 package com.watchbridge
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.watchbridge.data.AppDatabase
 import com.watchbridge.data.MessageEntity
@@ -56,12 +59,17 @@ class WatchBridgeService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     companion object {
+        private const val TAG = "WatchBridgeService"
         const val CHANNEL_ID = "watch_bridge_channel_v2"
         const val NOTIFICATION_ID = 1
         const val NEW_MESSAGE_CHANNEL_ID = "new_message_channel_v2"
         const val SERVER_PORT = 8080
         const val ACTION_REPLY = "com.watchbridge.ACTION_REPLY"
         const val KEY_TEXT_REPLY = "key_text_reply"
+        /** WakeLock timeout — renewed on every incoming request */
+        private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000  // 30 minutes
+        /** Restart delay when service is killed */
+        private const val RESTART_DELAY_MS = 5_000L
     }
 
     override fun onCreate() {
@@ -97,7 +105,8 @@ class WatchBridgeService : Service() {
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchBridge::WakeLock")
-        wakeLock?.acquire()
+        refreshWakeLock()
+        Log.i(TAG, "Service created, WakeLock acquired with ${WAKELOCK_TIMEOUT_MS / 60000}min timeout")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -120,10 +129,57 @@ class WatchBridgeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Called when the user swipes the app away from Recents.
+     * START_STICKY alone is unreliable on many ROMs — explicitly restart.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.w(TAG, "onTaskRemoved — scheduling self-restart")
+        scheduleRestart()
+    }
+
     override fun onDestroy() {
-        super.onDestroy()
+        Log.w(TAG, "onDestroy — scheduling self-restart")
         server?.stop(1000, 2000)
         wakeLock?.let { if (it.isHeld) it.release() }
+        scheduleRestart()
+        super.onDestroy()
+    }
+
+    /**
+     * Refresh the WakeLock for another [WAKELOCK_TIMEOUT_MS] window.
+     * Called on every incoming HTTP request to keep the service alive
+     * while it is actively handling watch messages.
+     */
+    private fun refreshWakeLock() {
+        wakeLock?.let { wl ->
+            if (wl.isHeld) wl.release()
+            wl.acquire(WAKELOCK_TIMEOUT_MS)
+        }
+    }
+
+    /**
+     * Schedule a service restart via AlarmManager.
+     * Works even when Android kills the process.
+     */
+    private fun scheduleRestart() {
+        try {
+            val restartIntent = Intent(this, WatchBridgeService::class.java)
+            val pendingIntent = PendingIntent.getService(
+                this, 0, restartIntent,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + RESTART_DELAY_MS,
+                pendingIntent
+            )
+            Log.i(TAG, "Restart alarm scheduled in ${RESTART_DELAY_MS}ms")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to schedule restart alarm", e)
+        }
     }
 
     private fun createNotificationChannels() {
@@ -198,6 +254,7 @@ class WatchBridgeService : Service() {
                         )
 
                         serviceScope.launch {
+                            refreshWakeLock()
                             messageRepository.insert(message)
                             // Also process via Orchestrator so it appears in ChatActivity history
                             if (message.message.isNotBlank()) {
@@ -216,6 +273,7 @@ class WatchBridgeService : Service() {
                 }
                 post("/api/command") {
                     try {
+                        refreshWakeLock()
                         val payload = call.receive<JsonObject>()
                         val command = payload["command"]?.jsonPrimitive?.content
                             ?: payload["message"]?.jsonPrimitive?.content
