@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -14,99 +15,247 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * Publishes research reports to Notion as rich pages.
- * Converts markdown sections into Notion block API format.
- *
- * Only used when notionApiKey is configured in AppSettings.
+ * General purpose Notion Client for WatchBridge.
+ * Supports:
+ * - Creating pages and sub-pages (folders)
+ * - Listing children of a page
+ * - Reading page content (basic text extraction)
+ * - Appending blocks (for lists/notes)
+ * - Archiving (deleting) pages
  */
-class NotionReportPublisher(private val apiKey: String) {
+class NotionClient(private val apiKey: String) {
 
     companion object {
-        private const val TAG = "NotionPublisher"
+        private const val TAG = "NotionClient"
         private const val BASE_URL = "https://api.notion.com/v1"
         private const val NOTION_VERSION = "2022-06-28"
     }
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val client = HttpClient(OkHttp) {
         install(io.ktor.client.plugins.HttpTimeout) {
-            requestTimeoutMillis = 120_000
-            connectTimeoutMillis = 60_000
-            socketTimeoutMillis = 120_000
+            requestTimeoutMillis = 60_000
+            connectTimeoutMillis = 30_000
+            socketTimeoutMillis = 60_000
         }
         install(ContentNegotiation) { json(json) }
     }
 
+    // ──────────── Data Classes ────────────
+
+    data class NotionPage(
+        val id: String,
+        val title: String,
+        val url: String
+    )
+
+    // ──────────── Public API ────────────
+
     /**
-     * Publish a markdown report as a Notion page.
-     *
-     * @param parentPageId The Notion page ID to create the report under
-     * @param title Title of the report
-     * @param markdownContent The full markdown report content
-     * @return URL of the created Notion page, or null on failure
+     * List all direct children (pages) of a given parent page.
+     * Only returns pages, skips databases for now.
      */
-    suspend fun publishReport(
-        parentPageId: String,
-        title: String,
-        markdownContent: String
-    ): String? {
+    suspend fun listPages(parentId: String): List<NotionPage> {
+        // Notion API uses "search" or "blocks/children".
+        // To list sub-pages, listing children of the block is best.
         return try {
-            Log.d(TAG, "Publishing report: '$title' to parent=$parentPageId")
+            val response: JsonObject = client.get("$BASE_URL/blocks/$parentId/children") {
+                header("Authorization", "Bearer $apiKey")
+                header("Notion-Version", NOTION_VERSION)
+            }.body()
 
-            // 1. Create page with title
-            val pageId = createPage(parentPageId, title) ?: return null
+            val results = response["results"]?.jsonArray ?: return emptyList()
+            
+            results.mapNotNull { block ->
+                val obj = block.jsonObject
+                val type = obj["type"]?.jsonPrimitive?.content
+                if (type == "child_page") {
+                    val id = obj["id"]?.jsonPrimitive?.content ?: ""
+                    val title = obj["child_page"]?.jsonObject?.get("title")?.jsonPrimitive?.content ?: "Untitled"
+                    val url = "https://notion.so/${id.replace("-", "")}"
+                    if (id.isNotBlank()) NotionPage(id, title, url) else null
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to list pages for parent $parentId", e)
+            emptyList()
+        }
+    }
 
-            // 2. Convert markdown to blocks and append
-            val blocks = markdownToBlocks(markdownContent)
+    /**
+     * Find a direct child page by exact title.
+     */
+    suspend fun findPage(parentId: String, title: String): NotionPage? {
+        // Notion doesn't support filter by title in 'get children'.
+        // We must list and filter client-side.
+        val pages = listPages(parentId)
+        return pages.find { it.title.equals(title, ignoreCase = true) }
+    }
 
-            // Notion API limits to 100 blocks per request, batch them
-            blocks.chunked(100).forEach { batch ->
-                appendBlocks(pageId, batch)
+    /**
+     * Create a new empty page (acting as a "Folder" or "Note") under a parent.
+     */
+    suspend fun createPage(parentPageId: String, title: String, markdownContent: String = ""): String? {
+        return try {
+            val requestBody = buildJsonObject {
+                put("parent", buildJsonObject {
+                    put("page_id", parentPageId)
+                })
+                put("properties", buildJsonObject {
+                    put("title", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", buildJsonObject {
+                                put("content", title)
+                            })
+                        })
+                    })
+                })
+                // If content is provided, add it as children immediately
+                if (markdownContent.isNotBlank()) {
+                    val blocks = markdownToBlocks(markdownContent)
+                    if (blocks.isNotEmpty()) {
+                        put("children", buildJsonArray {
+                            blocks.take(100).forEach { add(it) } 
+                            // Only first 100 blocks during creation
+                        })
+                    }
+                }
             }
 
-            // 3. Get page URL
-            val pageUrl = "https://notion.so/${pageId.replace("-", "")}"
-            Log.i(TAG, "Report published: $pageUrl")
-            pageUrl
+            val response: JsonObject = client.post("$BASE_URL/pages") {
+                contentType(ContentType.Application.Json)
+                header("Authorization", "Bearer $apiKey")
+                header("Notion-Version", NOTION_VERSION)
+                setBody(requestBody)
+            }.body()
+
+            val error = response["object"]?.jsonPrimitive?.content
+            if (error == "error") {
+                 Log.e(TAG, "Notion Create Error: ${response["message"]}")
+                 return null
+            }
+
+            val pageId = response["id"]?.jsonPrimitive?.content ?: return null
+            
+            // If more content exists, append it now
+            if (markdownContent.isNotBlank()) {
+                val blocks = markdownToBlocks(markdownContent)
+                if (blocks.size > 100) {
+                     blocks.drop(100).chunked(100).forEach { batch ->
+                        appendBlocks(pageId, batch)
+                     }
+                }
+            }
+            
+            Log.i(TAG, "Created page '$title' ($pageId)")
+            pageId
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to publish to Notion", e)
+            Log.e(TAG, "Failed to create page '$title'", e)
             null
         }
     }
 
-    private suspend fun createPage(parentPageId: String, title: String): String? {
-        val requestBody = buildJsonObject {
-            put("parent", buildJsonObject {
-                put("page_id", parentPageId)
-            })
-            put("properties", buildJsonObject {
-                put("title", buildJsonArray {
-                    add(buildJsonObject {
-                        put("type", "text")
-                        put("text", buildJsonObject {
-                            put("content", title)
-                        })
-                    })
-                })
-            })
+    /**
+     * Append markdown content to an existing page.
+     * Useful for daily logs, shopping lists, etc.
+     */
+    suspend fun appendToPage(pageId: String, markdownContent: String): Boolean {
+        return try {
+            val blocks = markdownToBlocks(markdownContent)
+            blocks.chunked(100).forEach { batch ->
+                appendBlocks(pageId, batch)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to append to page $pageId", e)
+            false
         }
-
-        val response: JsonObject = client.post("$BASE_URL/pages") {
-            contentType(ContentType.Application.Json)
-            header("Authorization", "Bearer $apiKey")
-            header("Notion-Version", NOTION_VERSION)
-            setBody(requestBody)
-        }.body()
-
-        return response["id"]?.jsonPrimitive?.content
     }
+    
+    /**
+     * Archive (soft delete) a page.
+     */
+    suspend fun archivePage(pageId: String): Boolean {
+        return try {
+            val requestBody = buildJsonObject {
+                put("archived", true)
+            }
+            client.patch("$BASE_URL/pages/$pageId") {
+                contentType(ContentType.Application.Json)
+                header("Authorization", "Bearer $apiKey")
+                header("Notion-Version", NOTION_VERSION)
+                setBody(requestBody)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to archive page $pageId", e)
+            false
+        }
+    }
+
+    /**
+     * Read the content of a page (simplified).
+     * Only extracts text from paragraphs, headings, and list items.
+     */
+    suspend fun readPageContent(pageId: String): String {
+        return try {
+             val response: JsonObject = client.get("$BASE_URL/blocks/$pageId/children") {
+                header("Authorization", "Bearer $apiKey")
+                header("Notion-Version", NOTION_VERSION)
+            }.body()
+            
+            val results = response["results"]?.jsonArray ?: return ""
+            
+            buildString {
+                results.forEach { block ->
+                    val obj = block.jsonObject
+                    val type = obj["type"]?.jsonPrimitive?.content
+                    val contentObj = obj[type ?: ""]?.jsonObject
+                    val richText = contentObj?.get("rich_text")?.jsonArray
+                    
+                    val text = richText?.joinToString("") { 
+                        it.jsonObject["plain_text"]?.jsonPrimitive?.content ?: "" 
+                    } ?: ""
+
+                    when (type) {
+                        "heading_1" -> appendLine("# $text")
+                        "heading_2" -> appendLine("## $text")
+                        "heading_3" -> appendLine("### $text")
+                        "bulleted_list_item" -> appendLine("- $text")
+                        "numbered_list_item" -> appendLine("1. $text")
+                        "to_do" -> {
+                            val checked = contentObj?.get("checked")?.jsonPrimitive?.boolean == true
+                            val mark = if (checked) "[x]" else "[ ]"
+                            appendLine("- $mark $text")
+                        }
+                        "paragraph" -> appendLine(text)
+                        "child_page" -> {
+                             val title = obj["child_page"]?.jsonObject?.get("title")?.jsonPrimitive?.content
+                             appendLine("[Sub-page: $title]")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to read page $pageId", e)
+             "Error reading page."
+        }
+    }
+
+
+    // ──────────── Private Helpers ────────────
 
     private suspend fun appendBlocks(pageId: String, blocks: List<JsonObject>) {
         val requestBody = buildJsonObject {
@@ -125,7 +274,7 @@ class NotionReportPublisher(private val apiKey: String) {
 
     /**
      * Convert markdown text into Notion API blocks.
-     * Supports: headings, paragraphs, bullet lists, numbered lists, tables, dividers.
+     * Supports: headings, paragraphs, bullet lists, numbered lists, tables, dividers, checkboxes ([ ]).
      */
     internal fun markdownToBlocks(markdown: String): List<JsonObject> {
         val blocks = mutableListOf<JsonObject>()
@@ -160,6 +309,14 @@ class NotionReportPublisher(private val apiKey: String) {
                     blocks.add(headingBlock(1, trimmed.removePrefix("# ")))
                     i++
                 }
+                
+                // Checkbox / Todo: - [ ] or - [x]
+                trimmed.startsWith("- [ ] ") || trimmed.startsWith("- [x] ") -> {
+                    val checked = trimmed.startsWith("- [x] ")
+                    val text = trimmed.substring(6)
+                    blocks.add(todoBlock(text, checked))
+                    i++
+                }
 
                 // Table (starts with |)
                 trimmed.startsWith("|") -> {
@@ -177,7 +334,7 @@ class NotionReportPublisher(private val apiKey: String) {
                     }
                 }
 
-                // Bullet list
+                // Bullet list (non-checkbox)
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
                     blocks.add(bulletListBlock(trimmed.removePrefix("- ").removePrefix("* ")))
                     i++
@@ -246,6 +403,14 @@ class NotionReportPublisher(private val apiKey: String) {
         put("type", "numbered_list_item")
         put("numbered_list_item", buildJsonObject {
             put("rich_text", richTextArray(text))
+        })
+    }
+    
+    private fun todoBlock(text: String, checked: Boolean): JsonObject = buildJsonObject {
+        put("type", "to_do")
+        put("to_do", buildJsonObject {
+            put("rich_text", richTextArray(text))
+            put("checked", checked)
         })
     }
 

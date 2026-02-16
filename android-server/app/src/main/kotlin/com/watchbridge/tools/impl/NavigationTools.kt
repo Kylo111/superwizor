@@ -1,5 +1,6 @@
 package com.watchbridge.tools.impl
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -39,17 +40,6 @@ class NavigateToTool : Tool {
                 ?: return ToolResult.failure("Brak celu")
             val mode = args["mode"]?.jsonPrimitive?.content ?: "driving"
 
-            // Sprawdź uprawnienie do wyświetlania nakładek (wymagane dla Android 10+ do uruchamiania aktywności z tła)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                if (!Settings.canDrawOverlays(context.appContext)) {
-                    return ToolResult.failure(
-                        "Brak uprawnienia SYSTEM_ALERT_WINDOW. " +
-                        "Aplikacja nie może uruchomić nawigacji z tła. " +
-                        "Włącz uprawnienie 'Wyświetlanie nad innymi aplikacjami' w ustawieniach systemowych."
-                    )
-                }
-            }
-
             val modeCode = when (mode) {
                 "walking" -> "w"
                 "bicycling" -> "b"
@@ -57,25 +47,58 @@ class NavigateToTool : Tool {
                 else -> "d"
             }
 
-            val uri = Uri.parse("google.navigation:q=${Uri.encode(destination)}&mode=$modeCode")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-
-            Log.i("NavigateToTool", "Uruchamiam nawigację do: $destination (tryb: $modeCode)")
+            Log.i("NavigateToTool", "Uruchamiam Proxy nawigacji do: $destination (tryb: $modeCode)")
             
-            // Użyj CompletableDeferred aby poczekać na wynik z Handlera
             val resultDeferred = CompletableDeferred<ToolResult>()
             
             Handler(Looper.getMainLooper()).post {
                 try {
-                    context.appContext.startActivity(intent)
-                    Toast.makeText(context.appContext, "Uruchamiam nawigację: $destination", Toast.LENGTH_LONG).show()
-                    resultDeferred.complete(ToolResult.success("🗺 Nawigacja do: $destination (tryb: $mode)"))
+                    // Use NavigationProxyActivity to handle wake-up logic
+                    val proxyIntent = Intent(context.appContext, com.watchbridge.ui.NavigationProxyActivity::class.java).apply {
+                        putExtra("destination", destination)
+                        putExtra("mode_code", modeCode)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+
+                    // Try direct launch first (Requires SYSTEM_ALERT_WINDOW — we have it)
+                    var directSuccess = false
+                    try {
+                        Log.i("NavigateToTool", "Attempting direct startActivity for Proxy")
+                        context.appContext.startActivity(proxyIntent)
+                        directSuccess = true
+                    } catch (e: Exception) {
+                        Log.w("NavigateToTool", "Direct startActivity failed: ${e.message}. Trying PendingIntent.")
+                    }
+                    
+                    if (!directSuccess) {
+                        // Fallback: PendingIntent with BAL opt-in (Android 14+)
+                        val options = android.app.ActivityOptions.makeBasic()
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            try {
+                                val method = android.app.ActivityOptions::class.java.getMethod(
+                                    "setPendingIntentBackgroundActivityStartMode", 
+                                    Int::class.javaPrimitiveType
+                                )
+                                method.invoke(options, 1) // MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            } catch (ignore: Exception) {}
+                        }
+
+                        val pendingIntent = PendingIntent.getActivity(
+                            context.appContext,
+                            System.currentTimeMillis().toInt(),
+                            proxyIntent,
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                            options.toBundle()
+                        )
+                        
+                        pendingIntent.send()
+                    }
+                    
+                    Toast.makeText(context.appContext, "Uruchamiam: $destination", Toast.LENGTH_SHORT).show()
+                    resultDeferred.complete(ToolResult.success("🗺 Uruchomiłem nawigację do: $destination. Jeżeli nawigacja się nie uruchomiła, spróbuj jeszcze raz z aktywnym ekranem."))
                 } catch (e: Exception) {
-                    Log.e("NavigateToTool", "Błąd przy startActivity: ${e.message}", e)
-                    resultDeferred.complete(ToolResult.failure("Nie udało się uruchomić nawigacji: ${e.message}"))
+                    Log.e("NavigateToTool", "Critical error launch: ${e.message}", e)
+                    resultDeferred.complete(ToolResult.failure("Błąd uruchamiania: ${e.message}"))
                 }
             }
 
@@ -201,7 +224,7 @@ class SearchPlacesTool : Tool {
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
-            val args = json.parseToJsonElement(arguments).jsonObject
+            val args = Json.parseToJsonElement(arguments).jsonObject
             val query = args["query"]?.jsonPrimitive?.content
                 ?: return ToolResult.failure("Brak zapytania")
             val location = args["location"]?.jsonPrimitive?.content
@@ -212,13 +235,26 @@ class SearchPlacesTool : Tool {
                 return ToolResult.failure("Brak klucza Google API — skonfiguruj w Ustawieniach")
             }
 
+            var finalQuery = query
+            var finalLocation: String? = null
+            
+            // Check if location is lat,lng (allow optional spaces)
+            if (location != null) {
+                if (location.matches(Regex("^-?\\d+(\\.\\d+)?\\s*,\\s*-?\\d+(\\.\\d+)?$"))) {
+                    finalLocation = location
+                } else {
+                    // It's a text address (e.g. city name) -> append to query
+                    finalQuery = "$query w $location"
+                }
+            }
+
             var url = "https://maps.googleapis.com/maps/api/place/textsearch/json?" +
-                "query=${Uri.encode(query)}" +
+                "query=${Uri.encode(finalQuery)}" +
                 "&language=pl" +
                 "&key=$apiKey"
 
-            if (location != null) {
-                url += "&location=${Uri.encode(location)}&radius=$radius"
+            if (finalLocation != null) {
+                url += "&location=${Uri.encode(finalLocation)}&radius=$radius"
             }
 
             val response: JsonObject = client.get(url).body()

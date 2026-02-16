@@ -45,6 +45,16 @@ ZASADY KOMUNIKACJI:
             }
         }
 
+        // ──────────── Section 2b: Tool Guidelines ────────────
+        appendLine("## WSKAZÓWKI UŻYCIA NARZĘDZI")
+        appendLine("1. LISTY I NOTATKI (Notion vs Lokalne):")
+        appendLine("   - Jeśli dostępne jest narzędzie `notion_manager`, ZAWSZE używaj go do list zakupów, zadań i notatek.")
+        appendLine("   - Aby dodać do listy zakupów: `notion_manager(action=\"append_to_note\", title=\"Lista zakupów\", content=\"- [ ] produkt\")`")
+        appendLine("   - Aby dodać do listy zadań: `notion_manager(action=\"append_to_note\", title=\"Lista zadań\", content=\"- [ ] zadanie\")`")
+        appendLine("   - Jeśli operacja się nie uda (np. brak notatki) -> utwórz ją (`create_note`).")
+        appendLine("   - Starych narzędzi (`add_shopping_item`, `add_todo`) używaj TYLKO na wyraźne życzenie \"lokalna lista\".")
+        appendLine()
+
         // ──────────── Section 3: User Card (Structured Facts) ────────────
         if (userCardJson.isNotBlank() && userCardJson != "{}") {
             appendLine("## KARTA UŻYTKOWNIKA (znane fakty)")
@@ -167,6 +177,16 @@ ZASADY:
 8. Jeśli wcześniej użyłeś konkretnego trybu (np. pieszo), trzymaj się go w tej samej sesji, chyba że użytkownik prosi o zmianę.
 9. Twoim nadrzędnym celem jest kontynuacja bieżącego wątku, a nie wracanie do domyślnych faktów z profilu.
 10. GODZINY I CZASY: Jeśli narzędzie (np. get_directions) zwróci konkretne godziny odjazdu/przyjazdu — ZAWSZE podaj je dokładnie (np. "10:35", "14:02"). NIGDY nie zamieniaj ich na ogólniki ("za chwilę", "niedługo", "wkrótce"). Użytkownik oczekuje dokładnych danych.
+11. ZAKAZ HALUCYNACJI ADRESÓW (KRYTYCZNE):
+    - Jeśli użytkownik pyta o adres lub lokalizację, a narzędzie `search_places` lub `navigate_to` nie zwróci wyników (lub zwróci błędne), NIE WOLNO Ci wymyślać adresów.
+    - Jeśli nie znasz adresu, powiedz wprost: "Nie znalazłem tego miejsca".
+    - Wymyślanie nieistniejących adresów, sklepów czy ulic jest ZABRONIONE i traktowane jako poważny błąd.
+    - Jeśli użytkownik poprawia Cię, że podany adres jest błędny -> PRZEPROŚ i zapytaj o poprawny adres lub spróbuj wyszukać inaczej, ale NIE ZGADUJ kolejnego adresu.
+12. UŻYCIE NAWIGACJI (navigate_to):
+    - Pamiętaj, że ze względów bezpieczeństwa Androida, nawigacja (uruchomienie innej aplikacji) wymaga AKTYWNEGO i ODBLOKOWANEGO ekranu.
+    - Jeśli użytkownik prosi o nawigację, a wiesz/podejrzewasz, że ekran może być zablokowany, poinformuj go, że nawigacja wystartuje po odblokowaniu ekranu.
+    - Jeśli użytkownik zgłasza problem z uruchomieniem nawigacji -> poproś o odblokowanie ekranu i spróbowanie ponownie.
+    - Nie obiecuj, że nawigacja uruchomi się "w tle" lub "przy zgaszonym ekranie" - to technicznie niemożliwe bez interakcji użytkownika.
         """.trimIndent())
     }
 }

@@ -17,6 +17,7 @@ import com.watchbridge.tools.impl.ListTodosTool
 import com.watchbridge.tools.impl.ManageSchedulerTool
 import com.watchbridge.tools.impl.MarkBoughtTool
 import com.watchbridge.tools.impl.NavigateToTool
+import com.watchbridge.tools.impl.NotionManagerTool
 import com.watchbridge.tools.impl.SearchPlacesTool
 import com.watchbridge.tools.impl.SendSmsTool
 import com.watchbridge.tools.impl.SetAlarmTool
@@ -67,7 +68,9 @@ object ToolRegistryFactory {
             // Scheduler Management
             ManageSchedulerTool(schedulerManager),
             // Deep Research (fire-and-forget via AsyncTaskManager)
-            DeepResearchTool(asyncTaskManager)
+            DeepResearchTool(asyncTaskManager),
+            // Notion Manager
+            NotionManagerTool()
         )
 
         return ToolRegistry(allTools, settingsProvider)

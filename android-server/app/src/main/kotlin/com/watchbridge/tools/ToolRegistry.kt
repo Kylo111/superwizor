@@ -47,6 +47,7 @@ class ToolRegistry(
             "calculate" -> settings.toolCalculatorEnabled
             "list_worker_queue" -> settings.toolWorkerQueueEnabled
             "deep_research" -> settings.toolDeepResearchEnabled
+            "notion_manager" -> settings.toolDeepResearchEnabled // Bind to Deep Research toggle
             "manage_scheduler" -> settings.toolSchedulerEnabled
             else -> true // Unknown tools enabled by default
         }

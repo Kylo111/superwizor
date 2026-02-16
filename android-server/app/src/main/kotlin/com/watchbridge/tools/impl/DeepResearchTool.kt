@@ -4,7 +4,7 @@ import android.util.Log
 import com.watchbridge.research.DeepResearchResult
 import com.watchbridge.research.GeminiGroundingClient
 import com.watchbridge.research.JinaDeepSearchClient
-import com.watchbridge.research.NotionReportPublisher
+import com.watchbridge.research.NotionClient
 import com.watchbridge.research.PerplexityClient
 import com.watchbridge.research.ResearchFilters
 import com.watchbridge.tools.Tool
@@ -251,11 +251,36 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
 
         // ── Phase 5: Publish to Notion (conditional) ──
         var notionUrl: String? = null
+        var notionConfigured = false
         if (settings.notionApiKey.isNotBlank() && settings.notionParentPageId.isNotBlank()) {
+            notionConfigured = true
             Log.d(TAG, "Phase 5: Publishing to Notion")
-            val publisher = NotionReportPublisher(settings.notionApiKey)
-            val title = generateReportTitle(researchPrompt)
-            notionUrl = publisher.publishReport(settings.notionParentPageId, title, reportMarkdown)
+            try {
+                val client = com.watchbridge.research.NotionClient(settings.notionApiKey)
+                
+                // 1. Find or create project folder
+                val rootId = settings.notionParentPageId
+                val projectFolder = client.findPage(rootId, projectName)
+                
+                val targetParentId = if (projectFolder != null) {
+                    Log.d(TAG, "Found existing project folder: '${projectFolder.title}' (${projectFolder.id})")
+                    projectFolder.id
+                } else {
+                    Log.d(TAG, "Creating new project folder: '$projectName'")
+                    val newId = client.createPage(rootId, projectName, "") 
+                    newId ?: rootId // Fallback to root if creation fails
+                }
+
+                // 2. Publish report
+                val title = generateReportTitle(researchPrompt)
+                val reportId = client.createPage(targetParentId, title, reportMarkdown)
+                
+                if (reportId != null) {
+                     notionUrl = "https://notion.so/${reportId.replace("-", "")}"
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Notion publishing failed", e)
+            }
         } else {
             Log.d(TAG, "Phase 5: Skipping Notion (not configured)")
         }
@@ -269,7 +294,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
             groundingSources = groundingSources
         )
 
-        val summary = buildResultSummary(result)
+        val summary = buildResultSummary(result, notionConfigured)
         Log.i(TAG, "Deep research complete: $summary")
         
         // Notify user
@@ -424,12 +449,14 @@ ${groundingSources.joinToString("\n") { "- $it" }}
         }
     }
 
-    private fun buildResultSummary(result: DeepResearchResult): String = buildString {
+    private fun buildResultSummary(result: DeepResearchResult, notionConfigured: Boolean = false): String = buildString {
         appendLine("📋 **Raport badawczy gotowy**")
         appendLine()
         appendLine("📁 Plik lokalny: ${result.localFilePath}")
         if (result.notionPageUrl != null) {
             appendLine("🌐 Notion: ${result.notionPageUrl}")
+        } else if (notionConfigured) {
+            appendLine("⚠️ Notion: BŁĄD PUBLIKACJI (sprawdź logi) — raport zapisany lokalnie")
         } else {
             appendLine("ℹ️ Notion: nie skonfigurowany — raport zapisany tylko lokalnie")
         }
