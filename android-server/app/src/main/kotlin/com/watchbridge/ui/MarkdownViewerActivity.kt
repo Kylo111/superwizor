@@ -2,11 +2,23 @@ package com.watchbridge.ui
 
 import android.os.Bundle
 import android.util.Log
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.ScrollView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.watchbridge.R
+import com.watchbridge.research.NotionClient
+import com.watchbridge.settings.SettingsManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -20,39 +32,143 @@ class MarkdownViewerActivity : AppCompatActivity() {
         private const val TAG = "MarkdownViewer"
     }
 
+    private var isEditMode = false
+    private lateinit var filePath: String
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var webView: WebView
+    private lateinit var editScrollView: ScrollView
+    private lateinit var editText: EditText
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_markdown_viewer)
 
-        val toolbar = findViewById<MaterialToolbar>(R.id.viewerToolbar)
+        toolbar = findViewById(R.id.viewerToolbar)
+        setSupportActionBar(toolbar)
         toolbar.setNavigationOnClickListener { finish() }
 
-        val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
-        if (filePath.isNullOrBlank()) {
-            Log.e(TAG, "No file path provided")
+        val path = intent.getStringExtra(EXTRA_FILE_PATH)
+        if (path.isNullOrBlank()) {
+            Toast.makeText(this, "No file path provided", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+        filePath = path
 
         val file = File(filePath)
         if (!file.exists()) {
-            Log.e(TAG, "File not found: $filePath")
+            Toast.makeText(this, "File not found", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
 
-        // Set toolbar title to filename
+        webView = findViewById(R.id.markdownWebView)
+        editScrollView = findViewById(R.id.editScrollView)
+        editText = findViewById(R.id.markdownEditText)
+
+        webView.webViewClient = WebViewClient()
+        webView.settings.javaScriptEnabled = false
+
+        renderMarkdown()
+    }
+
+    private fun renderMarkdown() {
+        val file = File(filePath)
         toolbar.title = file.nameWithoutExtension
             .replace("_", " ")
             .replaceFirstChar { it.uppercase() }
 
-        val markdown = file.readText()
+        val markdown = try { file.readText() } catch (e: Exception) { "" }
         val html = wrapHtml(markdownToHtml(markdown))
-
-        val webView = findViewById<WebView>(R.id.markdownWebView)
-        webView.webViewClient = WebViewClient()
-        webView.settings.javaScriptEnabled = false
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_markdown_viewer, menu)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_edit)?.isVisible = !isEditMode
+        menu.findItem(R.id.action_save)?.isVisible = isEditMode
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            R.id.action_edit -> {
+                enterEditMode()
+                true
+            }
+            R.id.action_save -> {
+                saveChanges()
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
+        }
+    }
+
+    private fun enterEditMode() {
+        isEditMode = true
+        val markdown = File(filePath).readText()
+        editText.setText(markdown)
+        
+        webView.visibility = View.GONE
+        editScrollView.visibility = View.VISIBLE
+        invalidateOptionsMenu()
+    }
+
+    private fun saveChanges() {
+        val newContent = editText.text.toString()
+        lifecycleScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    // 1. Save locally
+                    File(filePath).writeText(newContent)
+                    
+                    // 2. Sync with Notion
+                    syncEditWithNotion(newContent)
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            if (success) {
+                Toast.makeText(this@MarkdownViewerActivity, "Zapisano", Toast.LENGTH_SHORT).show()
+                isEditMode = false
+                webView.visibility = View.VISIBLE
+                editScrollView.visibility = View.GONE
+                renderMarkdown()
+                invalidateOptionsMenu()
+            } else {
+                Toast.makeText(this@MarkdownViewerActivity, "Błąd zapisu", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private suspend fun syncEditWithNotion(newContent: String) {
+        val settings = SettingsManager(this@MarkdownViewerActivity).getSettings()
+        if (settings.notionApiKey.isBlank() || settings.notionParentPageId.isBlank()) return
+
+        val client = NotionClient(settings.notionApiKey)
+        val parentId = settings.notionParentPageId
+
+        val file = File(filePath)
+        val projectDirName = file.parentFile?.name ?: ""
+        val projectName = projectDirName.replace("_", " ")
+            .replaceFirstChar { it.uppercase() }
+        val reportTitle = file.nameWithoutExtension
+            .replace("_", " ")
+            .replaceFirstChar { it.uppercase() }
+
+        val projectPage = client.findPage(parentId, projectName)
+        val targetParentId = projectPage?.id ?: parentId
+        
+        val reportPage = client.findPage(targetParentId, reportTitle)
+        if (reportPage != null) {
+            client.updatePageContent(reportPage.id, newContent)
+        }
     }
 
     /**

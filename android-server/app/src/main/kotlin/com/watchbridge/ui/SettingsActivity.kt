@@ -260,6 +260,14 @@ class SettingsActivity : AppCompatActivity() {
         btnBackgroundLocation.setOnClickListener {
             openBackgroundLocationSettings()
         }
+
+        btnExportSettings.setOnClickListener {
+            exportResultsLauncher.launch("personal_ai_settings.json")
+        }
+
+        btnImportSettings.setOnClickListener {
+            importResultsLauncher.launch("application/json")
+        }
     }
 
     private fun setupToolToggles() {
@@ -450,8 +458,8 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveSettings() {
-        val settings = AppSettings(
+    private fun getSettingsFromUI(): AppSettings {
+        return AppSettings(
             geminiApiKey = editGeminiKey.text.toString().trim(),
             openRouterApiKey = editOpenRouterKey.text.toString().trim(),
             perplexityApiKey = editPerplexityKey.text.toString().trim(),
@@ -488,6 +496,10 @@ class SettingsActivity : AppCompatActivity() {
             toolWorkerQueueEnabled = switchWorkerQueue.isChecked,
             toolDeepResearchEnabled = switchDeepResearch.isChecked
         )
+    }
+
+    private fun saveSettings() {
+        val settings = getSettingsFromUI()
 
         lifecycleScope.launch {
             settingsManager.saveSettings(settings)
@@ -531,7 +543,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun exportSettingsFile(uri: Uri) {
         try {
-            val json = settingsManager.exportSettingsToJson(currentSettings)
+            val settings = getSettingsFromUI()
+            val json = settingsManager.exportSettingsToJson(settings)
             contentResolver.openOutputStream(uri)?.use { stream ->
                 stream.write(json.toByteArray())
             }

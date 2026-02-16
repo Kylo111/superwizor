@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -180,6 +181,38 @@ class NotionClient(private val apiKey: String) {
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to append to page $pageId", e)
+            false
+        }
+    }
+
+    /**
+     * Replace all content of a page with new markdown.
+     */
+    suspend fun updatePageContent(pageId: String, markdownContent: String): Boolean {
+        return try {
+            // 1. Get current blocks
+            val response: JsonObject = client.get("$BASE_URL/blocks/$pageId/children") {
+                header("Authorization", "Bearer $apiKey")
+                header("Notion-Version", NOTION_VERSION)
+            }.body()
+            val results = response["results"]?.jsonArray ?: emptyList()
+
+            // 2. Delete all current blocks (Archive them)
+            results.forEach { block ->
+                val blockId = block.jsonObject["id"]?.jsonPrimitive?.content
+                if (blockId != null) {
+                    client.delete("$BASE_URL/blocks/$blockId") {
+                         header("Authorization", "Bearer $apiKey")
+                         header("Notion-Version", NOTION_VERSION)
+                    }
+                }
+            }
+
+            // 3. Append new blocks
+            appendToPage(pageId, markdownContent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update page $pageId", e)
             false
         }
     }

@@ -6,11 +6,19 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.watchbridge.R
+import com.watchbridge.research.NotionClient
+import com.watchbridge.settings.SettingsManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,11 +49,120 @@ class ReportsActivity : AppCompatActivity() {
             emptyView.visibility = View.GONE
             recyclerView.visibility = View.VISIBLE
             recyclerView.layoutManager = LinearLayoutManager(this)
-            recyclerView.adapter = ReportsAdapter(items) { filePath ->
-                val intent = Intent(this, MarkdownViewerActivity::class.java)
-                intent.putExtra(MarkdownViewerActivity.EXTRA_FILE_PATH, filePath)
-                startActivity(intent)
+            recyclerView.adapter = ReportsAdapter(
+                items,
+                onReportClick = { filePath ->
+                    val intent = Intent(this, MarkdownViewerActivity::class.java)
+                    intent.putExtra(MarkdownViewerActivity.EXTRA_FILE_PATH, filePath)
+                    startActivity(intent)
+                },
+                onReportLongClick = { item ->
+                    confirmDelete(item)
+                },
+                onProjectLongClick = { item ->
+                    confirmDelete(item)
+                }
+            )
+        }
+    }
+
+    private fun confirmDelete(item: ReportListItem) {
+        val title = when (item) {
+            is ReportListItem.ProjectHeader -> "Usunąć projekt '${item.name}'?"
+            is ReportListItem.ReportFile -> "Usunąć raport '${item.title}'?"
+        }
+        val message = when (item) {
+            is ReportListItem.ProjectHeader -> "Spowoduje to usunięcie wszystkich raportów w tym folderze lokalnie i w Notion."
+            is ReportListItem.ReportFile -> "Raport zostanie usunięty lokalnie i zarchiwizowany w Notion."
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Usuń") { _, _ ->
+                deleteItem(item)
             }
+            .setNegativeButton("Anuluj", null)
+            .show()
+    }
+
+    private fun deleteItem(item: ReportListItem) {
+        lifecycleScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    // 1. Delete locally
+                    val file = when (item) {
+                        is ReportListItem.ProjectHeader -> File(item.dirPath)
+                        is ReportListItem.ReportFile -> File(item.filePath)
+                    }
+                    
+                    if (file.isDirectory) {
+                        file.deleteRecursively()
+                    } else {
+                        file.delete()
+                    }
+
+                    // 2. Sync with Notion
+                    syncDeletionWithNotion(item)
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            if (success) {
+                Toast.makeText(this@ReportsActivity, "Usunięto pomyślnie", Toast.LENGTH_SHORT).show()
+                refreshList()
+            } else {
+                Toast.makeText(this@ReportsActivity, "Błąd podczas usuwania", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private suspend fun syncDeletionWithNotion(item: ReportListItem) {
+        val settings = SettingsManager(this).getSettings()
+        if (settings.notionApiKey.isBlank() || settings.notionParentPageId.isBlank()) return
+
+        val client = NotionClient(settings.notionApiKey)
+        val parentId = settings.notionParentPageId
+
+        when (item) {
+            is ReportListItem.ProjectHeader -> {
+                // Find and archive the project folder in Notion
+                val projectPage = client.findPage(parentId, item.name)
+                if (projectPage != null) {
+                    client.archivePage(projectPage.id)
+                }
+            }
+            is ReportListItem.ReportFile -> {
+                // Find project folder first (to be safe, though search might work)
+                val file = File(item.filePath)
+                val projectDirName = file.parentFile?.name ?: ""
+                val projectName = projectDirName.replace("_", " ")
+                    .replaceFirstChar { it.uppercase() }
+                
+                val projectPage = client.findPage(parentId, projectName)
+                val targetParentId = projectPage?.id ?: parentId
+                
+                val reportPage = client.findPage(targetParentId, item.title)
+                if (reportPage != null) {
+                    client.archivePage(reportPage.id)
+                }
+            }
+        }
+    }
+
+    private fun refreshList() {
+        val recyclerView = findViewById<RecyclerView>(R.id.reportsRecyclerView)
+        val emptyView = findViewById<TextView>(R.id.emptyReportsView)
+        val items = loadReportItems()
+        if (items.isEmpty()) {
+            emptyView.visibility = View.VISIBLE
+            recyclerView.visibility = View.GONE
+        } else {
+            emptyView.visibility = View.GONE
+            recyclerView.visibility = View.VISIBLE
+            (recyclerView.adapter as? ReportsAdapter)?.updateItems(items)
         }
     }
 
@@ -137,7 +254,7 @@ sealed class ReportListItem {
         val name: String,
         val count: Int,
         val dirPath: String,
-        var expanded: Boolean = true
+        var expanded: Boolean = false
     ) : ReportListItem()
 
     data class ReportFile(
@@ -151,7 +268,9 @@ sealed class ReportListItem {
 
 class ReportsAdapter(
     private var allItems: List<ReportListItem>,
-    private val onReportClick: (String) -> Unit
+    private val onReportClick: (String) -> Unit,
+    private val onReportLongClick: (ReportListItem.ReportFile) -> Unit,
+    private val onProjectLongClick: (ReportListItem.ProjectHeader) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     companion object {
@@ -222,6 +341,11 @@ class ReportsAdapter(
                 visibleItems = computeVisible(allItems)
                 notifyDataSetChanged()
             }
+
+            itemView.setOnLongClickListener {
+                onProjectLongClick(item)
+                true
+            }
         }
     }
 
@@ -233,6 +357,10 @@ class ReportsAdapter(
             titleView.text = item.title
             metaView.text = item.meta
             itemView.setOnClickListener { onReportClick(item.filePath) }
+            itemView.setOnLongClickListener {
+                onReportLongClick(item)
+                true
+            }
         }
     }
 }
