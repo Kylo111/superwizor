@@ -14,6 +14,8 @@ import com.watchbridge.workers.AsyncTaskManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,33 +125,52 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
                 lastUpdatedBeforeFilter = args["last_updated_before_filter"]?.jsonPrimitive?.content
             )
 
-            // ── Validate required API keys up-front ──
-            when (deepResearchProvider) {
-                "jina" -> {
-                    if (settings.jinaApiKey.isBlank()) {
-                        return ToolResult.failure("Brak klucza Jina API. Skonfiguruj w Ustawieniach.")
+            // ── Validate API Keys ──
+            // Logic: Use New Pipeline (Serper+Firecrawl+Jina) ONLY if:
+            // 1. User did NOT explicitly select "perplexity" (Sonar) in Deep Research Provider settings.
+            // 2. Serper and Firecrawl keys are available.
+            val selectedProvider = settings.deepResearchProvider // "perplexity" or "jina"
+            val hasNewPipelineKeys = settings.serperApiKey.isNotBlank() && settings.firecrawlApiKey.isNotBlank()
+            
+            val useNewPipeline = (selectedProvider != "perplexity") && hasNewPipelineKeys
+            
+            Log.i(TAG, "Pipeline selection: Provider=$selectedProvider, HasKeys=$hasNewPipelineKeys -> UseNewPipeline=$useNewPipeline")
+
+            if (!useNewPipeline) {
+                // Legacy validation for Perplexity or Jina DeepSearch
+                when (selectedProvider) {
+                    "jina" -> {
+                         // If user selected Jina but lacks Serper/Firecrawl keys, they might mean legacy Jina Reader?
+                         // Or maybe they just forgot keys.
+                         if (!hasNewPipelineKeys && settings.jinaApiKey.isBlank()) {
+                             return ToolResult.failure("Brak klucza Jina API (lub kluczy Serper/Firecrawl dla nowego trybu).")
+                         }
                     }
-                }
-                else -> {
-                    if (settings.perplexityApiKey.isBlank()) {
-                        return ToolResult.failure("Brak klucza Perplexity API. Skonfiguruj w Ustawieniach.")
+                    else -> {
+                        // Perplexity
+                        if (settings.perplexityApiKey.isBlank()) return ToolResult.failure("Brak klucza Perplexity API.")
                     }
                 }
             }
-            if (settings.geminiApiKey.isBlank()) {
-                return ToolResult.failure("Brak klucza Gemini API. Wymagany do grounding i syntezy raportu.")
+            
+            // Ensure we have a valid LLM key for synthesis (Gemini or OpenRouter)
+            if (settings.geminiApiKey.isBlank() && settings.openRouterApiKey.isBlank()) {
+                return ToolResult.failure("Brak klucza LLM (Gemini lub OpenRouter) do syntezy raportu. Skonfiguruj go w Ustawieniach.")
             }
 
-            Log.i(TAG, "Submitting deep research (fire-and-forget): '${researchPrompt.take(80)}...' provider=$deepResearchProvider project=$projectName")
+            Log.e(TAG, "DEBUG: execute called with args: $arguments")
+            println("DEBUG: execute called with args: $arguments")
 
-            // ── Submit to AsyncTaskManager — returns immediately ──
-            // ── Submit to AsyncTaskManager — returns immediately ──
+            Log.i(TAG, "Submitting deep research (fire-and-forget): '${researchPrompt.take(80)}...' pipeline=$useNewPipeline project=$projectName")
+            println("DEBUG: Submitting task...")
+
+
+            // ── Submit to AsyncTaskManager ──
             val taskId = asyncTaskManager.submitTask(
                 context = context.appContext,
                 workerName = "deep_research",
                 description = researchPrompt.take(100)
             ) {
-                // This block runs in background coroutine
                 try {
                     executeResearch(
                         context = context,
@@ -157,7 +178,8 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
                         deepResearchProvider = deepResearchProvider,
                         reasoningEffort = reasoningEffort,
                         projectName = projectName,
-                        filters = filters
+                        filters = filters,
+                        useNewPipeline = useNewPipeline
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "Deep research FAILED", e)
@@ -175,7 +197,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
                 "✅ Badanie zlecone w tle (ID: $taskId).\n" +
                 "📋 Temat: ${researchPrompt.take(80)}\n" +
                 "📁 Projekt: $projectName\n" +
-                "⏱️ Badanie trwa w tle — może potrwać kilka minut.\n" +
+                "⚙️ Tryb: ${if (useNewPipeline) "Modular Pipeline (Serper+Firecrawl+Jina)" else "Standard ($deepResearchProvider)"}\n" +
                 "ℹ️ Zapytaj o status używając narzędzia list_worker_queue."
             )
 
@@ -188,7 +210,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         }
     }
 
-    // ──────────── Background execution (runs in AsyncTaskManager coroutine) ────────────
+    // ──────────── Background execution ────────────
 
     private suspend fun executeResearch(
         context: ToolContext,
@@ -196,116 +218,194 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         deepResearchProvider: String,
         reasoningEffort: String,
         projectName: String,
-        filters: ResearchFilters
+        filters: ResearchFilters,
+        useNewPipeline: Boolean // This flag is now "are Serper/Firecrawl keys available?"
     ): String {
         val settings = context.settings
-        val geminiClient = GeminiGroundingClient(settings.geminiApiKey)
+        
+        // Prepare tasks
+        var legacyResult: Pair<String, List<String>>? = null
+        var modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument> = emptyList()
 
-        // ── Phase 1: Web Search ──
-        Log.d(TAG, "Phase 1: Web search via $deepResearchProvider")
-        val (searchText, searchCitations) = when (deepResearchProvider) {
-            "jina" -> {
-                val jinaClient = JinaDeepSearchClient(settings.jinaApiKey)
-                jinaClient.search(researchPrompt, reasoningEffort)
+        Log.i(TAG, "Starting Combined Deep Research. Provider=$deepResearchProvider, NewPipelineKeys=$useNewPipeline")
+
+        kotlinx.coroutines.coroutineScope {
+            // Task A: Legacy Research (Perplexity or Jina DeepSearch)
+            val legacyJob = async {
+                try {
+                    Log.d(TAG, "Task A: Starting Legacy Web Search via $deepResearchProvider...")
+                    when (deepResearchProvider) {
+                        "jina" -> {
+                            if (settings.jinaApiKey.isNotBlank()) {
+                                JinaDeepSearchClient(settings.jinaApiKey).search(researchPrompt, reasoningEffort)
+                            } else {
+                                Log.w(TAG, "Task A SKIPPED: Missing Jina API Key")
+                                null
+                            }
+                        }
+                        else -> { // perplexity
+                            if (settings.perplexityApiKey.isNotBlank()) {
+                                PerplexityClient(settings.perplexityApiKey).search(researchPrompt, filters)
+                            } else {
+                                Log.w(TAG, "Task A SKIPPED: Missing Perplexity API Key")
+                                null
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Task A FAILED: Legacy search error", e)
+                    null
+                }
             }
-            else -> {
-                val perplexityClient = PerplexityClient(settings.perplexityApiKey)
-                perplexityClient.search(researchPrompt, filters)
+
+            // Task B: Modular Pipeline (Serper + Firecrawl + Jina Rerank)
+            val modularJob = async {
+                if (useNewPipeline) {
+                    try {
+                        Log.d(TAG, "Task B: Starting Modular Pipeline (Serper+Firecrawl)...")
+                        val orchestrator = com.watchbridge.research.pipeline.DeepResearchOrchestrator(settings)
+                        orchestrator.gatherResearch(
+                            prompt = researchPrompt,
+                            recencyFilter = filters.searchRecencyFilter
+                        ) { status -> Log.d(TAG, "Modular Status: $status") }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Task B FAILED: Modular pipeline error", e)
+                        emptyList()
+                    }
+                } else {
+                    Log.w(TAG, "Task B SKIPPED: Missing Serper/Firecrawl Keys")
+                    emptyList()
+                }
             }
+            
+            // Wait for both
+            legacyResult = legacyJob.await()
+            modularDocs = modularJob.await()
         }
 
-        // ── Phase 2: Gemini Grounding (optional — may fail with 429 quota) ──
+        // Validate results
+        if (legacyResult == null && modularDocs.isEmpty()) {
+            throw RuntimeException("Obie ścieżki badawcze (Legacy i Modular) zawiodły. Sprawdź klucze API.")
+        }
+
+        val (legacyText, legacySources) = legacyResult ?: ("" to emptyList())
+        val modularSources = modularDocs.map { it.url }
+        val allSources = (legacySources + modularSources).distinct()
+
+        Log.i(TAG, "Research Complete. Legacy sources: ${legacySources.size}, Modular docs: ${modularDocs.size}. Combined sources: ${allSources.size}")
+
+        // ── Phase 2: Gemini Grounding (Optional Enhancement) ──
+        // We can keep this if configured, adds Google Search grounding
         var groundingText = ""
         var groundingSources = emptyList<String>()
-        try {
-            Log.d(TAG, "Phase 2: Gemini grounding search")
-            val (gt, gs) = geminiClient.searchWithGrounding(researchPrompt)
-            groundingText = gt
-            groundingSources = gs
-            Log.d(TAG, "Phase 2 complete: ${gt.length} chars, ${gs.size} sources")
-        } catch (e: Exception) {
-            Log.w(TAG, "Phase 2 SKIPPED — Gemini grounding failed: ${e.message}")
-            // Continue without grounding — Jina results alone are sufficient
-        }
-
-        // ── Phase 3: Synthesis (also optional — falls back to raw search text) ──
-        val reportMarkdown = try {
-            Log.d(TAG, "Phase 3: Report synthesis via Gemini")
-            val synthesisPrompt = buildSynthesisPrompt(
-                researchPrompt, searchText, searchCitations,
-                groundingText, groundingSources
-            )
-            val report = geminiClient.synthesizeReport(synthesisPrompt)
-            Log.d(TAG, "Phase 3 complete: report ${report.length} chars")
-            report
-        } catch (e: Exception) {
-            Log.w(TAG, "Phase 3 SKIPPED — Gemini synthesis failed: ${e.message}")
-            val fallback = buildFallbackReport(researchPrompt, searchText, searchCitations)
-            Log.d(TAG, "Phase 3 fallback: report ${fallback.length} chars")
-            fallback
-        }
-
-        // ── Phase 4: Save locally ──
-        Log.d(TAG, "Phase 4: Saving local report")
-        val localPath = saveLocalReport(context, researchPrompt, reportMarkdown, projectName)
-
-        // ── Phase 5: Publish to Notion (conditional) ──
-        var notionUrl: String? = null
-        var notionConfigured = false
-        if (settings.notionApiKey.isNotBlank() && settings.notionParentPageId.isNotBlank()) {
-            notionConfigured = true
-            Log.d(TAG, "Phase 5: Publishing to Notion")
+        if (settings.geminiApiKey.isNotBlank()) {
             try {
-                val client = com.watchbridge.research.NotionClient(settings.notionApiKey)
-                
-                // 1. Find or create project folder
-                val rootId = settings.notionParentPageId
-                val projectFolder = client.findPage(rootId, projectName)
-                
-                val targetParentId = if (projectFolder != null) {
-                    Log.d(TAG, "Found existing project folder: '${projectFolder.title}' (${projectFolder.id})")
-                    projectFolder.id
-                } else {
-                    Log.d(TAG, "Creating new project folder: '$projectName'")
-                    val newId = client.createPage(rootId, projectName, "") 
-                    newId ?: rootId // Fallback to root if creation fails
-                }
-
-                // 2. Publish report
-                val title = generateReportTitle(researchPrompt)
-                val reportId = client.createPage(targetParentId, title, reportMarkdown)
-                
-                if (reportId != null) {
-                     notionUrl = "https://notion.so/${reportId.replace("-", "")}"
-                }
+                Log.d(TAG, "Phase 2: Gemini grounding search...")
+                val client = GeminiGroundingClient(settings.geminiApiKey)
+                val (gt, gs) = client.searchWithGrounding(researchPrompt)
+                groundingText = gt
+                groundingSources = gs
             } catch (e: Exception) {
-                Log.e(TAG, "Notion publishing failed", e)
+               Log.w(TAG, "Phase 2 SKIPPED — Gemini grounding failed: ${e.message}")
             }
-        } else {
-            Log.d(TAG, "Phase 5: Skipping Notion (not configured)")
         }
 
-        // ── Build result ──
-        val result = DeepResearchResult(
-            reportMarkdown = reportMarkdown,
-            localFilePath = localPath,
-            notionPageUrl = notionUrl,
-            searchSources = searchCitations,
+        // ── Phase 3: Synthesis ──
+        Log.i(TAG, "Phase 3: Synthesizing Combined Report...")
+        val synthesisPrompt = buildCombinedSynthesisPrompt(
+            originalPrompt = researchPrompt,
+            legacyProviderName = deepResearchProvider,
+            legacyText = legacyText,
+            legacySources = legacySources,
+            modularDocs = modularDocs,
+            groundingText = groundingText,
             groundingSources = groundingSources
         )
 
-        val summary = buildResultSummary(result, notionConfigured)
-        Log.i(TAG, "Deep research complete: $summary")
+        val reportMarkdown = synthesizeReport(settings, synthesisPrompt) 
+            ?: buildFallbackReport(researchPrompt, legacyText + "\n\n" + modularDocs.joinToString("\n") { it.markdownContent.take(500) }, allSources)
+
+        // ── Phase 4 & 5: Save & Publish ──
+        val localPath = saveLocalReport(context, researchPrompt, reportMarkdown, projectName)
+        val notionUrl = publishToNotion(context, settings, projectName, researchPrompt, reportMarkdown)
+
+        val finalResult = DeepResearchResult(
+            reportMarkdown = reportMarkdown,
+            localFilePath = localPath,
+            notionPageUrl = notionUrl,
+            searchSources = allSources,
+            groundingSources = groundingSources
+        )
+
+        val summary = buildResultSummary(finalResult, settings.notionApiKey.isNotBlank())
         
-        // Notify user
         sendNotification(
             context.appContext,
             "Raport gotowy: $projectName",
-            "Badanie zakończone. Kliknij, aby zobaczyć raport.",
+            "Badanie zakończone (Combined). Kliknij, aby zobaczyć.",
             localPath
         )
 
         return summary
+    }
+
+    private suspend fun synthesizeReport(settings: com.watchbridge.settings.AppSettings, prompt: String): String? {
+        try {
+            if (settings.geminiApiKey.isNotBlank()) {
+                Log.d(TAG, "Synthesizing with Gemini...")
+                return GeminiGroundingClient(settings.geminiApiKey).synthesizeReport(prompt)
+            } else if (settings.openRouterApiKey.isNotBlank()) {
+                Log.d(TAG, "Synthesizing with OpenRouter...")
+                val openRouter = com.watchbridge.llm.OpenRouterProvider(settings.openRouterApiKey)
+                val model = when {
+                    settings.workerProvider == "openrouter" && settings.workerModel.isNotBlank() -> settings.workerModel
+                    settings.orchestratorProvider == "openrouter" && settings.orchestratorModel.isNotBlank() -> settings.orchestratorModel
+                    else -> "google/gemini-2.0-flash-001" // fallback
+                }
+                
+                Log.d(TAG, "Using model: $model")
+                val response = openRouter.chat(
+                    messages = listOf(com.watchbridge.llm.ChatMessage(role = "user", content = prompt)),
+                    tools = null,
+                    settings = com.watchbridge.llm.LlmSettings(model = model, temperature = 0.3f, maxOutputTokens = 8192)
+                )
+                return response.content
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Synthesis failed", e)
+        }
+        return null
+    }
+
+    private suspend fun publishToNotion(
+        context: ToolContext,
+        settings: com.watchbridge.settings.AppSettings,
+        projectName: String,
+        prompt: String,
+        markdown: String
+    ): String? {
+        if (settings.notionApiKey.isBlank() || settings.notionParentPageId.isBlank()) return null
+        
+        return try {
+            val client = com.watchbridge.research.NotionClient(settings.notionApiKey)
+            val rootId = settings.notionParentPageId
+            val projectFolder = client.findPage(rootId, projectName)
+            
+            val targetParentId = if (projectFolder != null) {
+                projectFolder.id
+            } else {
+                val newId = client.createPage(rootId, projectName, "") 
+                newId ?: rootId
+            }
+
+            val title = generateReportTitle(prompt)
+            val reportId = client.createPage(targetParentId, title, markdown)
+            
+            if (reportId != null) "https://notion.so/${reportId.replace("-", "")}" else null
+        } catch (e: Exception) {
+            Log.e(TAG, "Notion publishing failed", e)
+            null
+        }
     }
 
     private fun sendNotification(context: android.content.Context, title: String, message: String, filePath: String?) {
@@ -344,44 +444,53 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
     }
 
 
-    // ──────────── Helpers (unchanged) ────────────
-
-    private fun buildSynthesisPrompt(
+    private fun buildCombinedSynthesisPrompt(
         originalPrompt: String,
-        searchText: String,
-        searchCitations: List<String>,
+        legacyProviderName: String,
+        legacyText: String,
+        legacySources: List<String>,
+        modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument>,
         groundingText: String,
         groundingSources: List<String>
     ): String = """
-Jesteś ekspertem tworzącym szczegółowe raporty badawcze. Na podstawie poniższych danych z dwóch źródeł, przygotuj profesjonalny raport w formacie Markdown.
+Jesteś wybitnym analitykiem i researcherem. Twoim zadaniem jest stworzenie **BARDZO SZCZEGÓŁOWEGO, DŁUGIEGO i WYCZERPUJĄCEGO** raportu badawczego.
 
-## Cel badania:
+## CEL BADANIA:
 $originalPrompt
 
-## Dane ze źródła 1 (Web Search):
-$searchText
+Oto komplet materiałów (połącz wiedzę ze wszystkich źródeł):
 
-### Cytowania ze źródła 1:
-${searchCitations.joinToString("\n") { "- $it" }}
+--- ŹRÓDŁO A: Wstępny Research ($legacyProviderName - Sonar) ---
+${legacyText.take(20000)}
 
-## Dane ze źródła 2 (Google Search Grounding):
+Cytowania A:
+${legacySources.joinToString("\n") { "- $it" }}
+
+--- ŹRÓDŁO B: Głęboki Research (Pełna treść stron - Firecrawl) ---
+${modularDocs.mapIndexed { i, doc -> 
+    "Dokument ${i+1}: ${doc.title}\nURL: ${doc.url}\nTreść (wycinek):\n${doc.markdownContent.take(12000)}\n" 
+}.joinToString("\n\n")}
+
+--- ŹRÓDŁO C: Google Grounding ---
 $groundingText
-
-### Źródła ze źródła 2:
+Źródła C:
 ${groundingSources.joinToString("\n") { "- $it" }}
 
-## Instrukcje formatowania raportu:
-1. Użyj nagłówków Markdown (# ## ###) do organizacji treści
-2. Użyj tabel Markdown (| nagłówek | nagłówek |) dla danych porównawczych i statystyk
-3. Użyj list punktowanch (-) i numerowanych (1.) dla kluczowych punktów
-4. Dodaj sekcję "Podsumowanie" na końcu z głównymi wnioskami
-5. Na samym końcu raportu OBOWIĄZKOWO dodaj sekcję "## 📚 Źródła" z numerowaną listą WSZYSTKICH cytowanych linków w formacie: `1. [Tytuł/Opis](URL)`
-6. Bądź szczegółowy — raport powinien mieć minimum 500 słów
-7. Używaj emoji dla lepszej czytelności (np. 📊 dla danych, 🔍 dla wniosków)
-8. Jeśli dane się uzupełniają — połącz je. Jeśli się różnią — zaznacz to.
-9. Pisz po polsku.
-10. W treści raportu używaj odnośników do źródeł np. [1], [2] itd. powiązanych z listą na końcu.
+## KRYTYCZNE INSTRUKCJE DO RAPORTU (PRZESTRZEGAJ BEZWZGLĘDNIE):
+1. **DŁUGOŚĆ I GŁĘBOKOŚĆ**: Raport musi być **DŁUGI** (minimum 1500-2000 słów). Nie pisz ogólników. Pisz konkrety, liczby, daty, niuanse.
+2. **STRUKTURA**:
+   - **Tytuł** (#)
+   - **Wprowadzenie**: Kontekst i definicja problemu.
+   - **Głęboka Analiza** (wielopoziomowe nagłówki ##, ###): Rozbij temat na czynniki pierwsze.
+   - **Konflikty i Rozbieżności**: Jeśli źródła się różnią, napisz o tym wprost.
+   - **Tabele i Listy**: Używaj ich do zagęszczenia danych.
+   - **Wnioski i Rekomendacje**: Praktyczne podsumowanie.
+   - **Pełna Bibliografia** (na końcu): Lista numerowana wszystkich źródeł z linkami.
+3. **CYTOWANIA**: W tekście używaj przypisów [1], [2] odnoszących się do bibliografii. Każdy fakt musi mieć źródło.
+4. **JĘZYK**: Polski profesjonalny, akademicki/ekspercki.
+5. **HALUCYNACJE**: Opieraj się WYŁĄCZNIE na dostarczonych materiałach. Jeśli czegoś nie ma w źródłach, napisz "Brak danych w dostępnych źródłach" zamiast zmyślać.
 """.trimIndent()
+
 
     private fun saveLocalReport(
         context: ToolContext,

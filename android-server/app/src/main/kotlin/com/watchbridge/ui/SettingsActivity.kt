@@ -43,6 +43,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var editDirectionsKey: TextInputEditText
     private lateinit var editNotionKey: TextInputEditText
     private lateinit var editNotionParentPageId: TextInputEditText
+    private lateinit var editSerperKey: TextInputEditText
+    private lateinit var editFirecrawlKey: TextInputEditText
 
     // Provider & Model
     private lateinit var spinnerOrchestratorProvider: Spinner
@@ -82,6 +84,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnBatteryOptimization: MaterialButton
     private lateinit var btnOverlayPermission: MaterialButton
     private lateinit var btnBackgroundLocation: MaterialButton
+    private lateinit var btnExportSettings: MaterialButton
+    private lateinit var btnImportSettings: MaterialButton
 
     private val providerNames = arrayOf("gemini", "openrouter")
     private val providerDisplayNames = arrayOf("Google Gemini", "OpenRouter")
@@ -100,6 +104,14 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             Toast.makeText(this, "Odmówiono uprawnień. Usługa pozostaje wyłączona.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private val importResultsLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let { importSettingsFile(it) }
+    }
+
+    private val exportResultsLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        uri?.let { exportSettingsFile(it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,6 +138,8 @@ class SettingsActivity : AppCompatActivity() {
         editDirectionsKey = findViewById(R.id.editDirectionsKey)
         editNotionKey = findViewById(R.id.editNotionKey)
         editNotionParentPageId = findViewById(R.id.editNotionParentPageId)
+        editSerperKey = findViewById(R.id.editSerperKey)
+        editFirecrawlKey = findViewById(R.id.editFirecrawlKey)
 
         // Provider & Model
         spinnerOrchestratorProvider = findViewById(R.id.spinnerOrchestratorProvider)
@@ -165,6 +179,8 @@ class SettingsActivity : AppCompatActivity() {
         btnBatteryOptimization = findViewById(R.id.btnBatteryOptimization)
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
         btnBackgroundLocation = findViewById(R.id.btnBackgroundLocation)
+        btnExportSettings = findViewById(R.id.btnExportSettings)
+        btnImportSettings = findViewById(R.id.btnImportSettings)
     }
 
     private fun setupToolbar() {
@@ -333,6 +349,8 @@ class SettingsActivity : AppCompatActivity() {
         editDirectionsKey.setText(settings.googleDirectionsApiKey)
         editNotionKey.setText(settings.notionApiKey)
         editNotionParentPageId.setText(settings.notionParentPageId)
+        editSerperKey.setText(settings.serperApiKey)
+        editFirecrawlKey.setText(settings.firecrawlApiKey)
 
         // Provider selection
         val orchIndex = providerNames.indexOf(settings.orchestratorProvider).coerceAtLeast(0)
@@ -440,7 +458,10 @@ class SettingsActivity : AppCompatActivity() {
             jinaApiKey = editJinaKey.text.toString().trim(),
             googleDirectionsApiKey = editDirectionsKey.text.toString().trim(),
             notionApiKey = editNotionKey.text.toString().trim(),
+
             notionParentPageId = editNotionParentPageId.text.toString().trim(),
+            serperApiKey = editSerperKey.text.toString().trim(),
+            firecrawlApiKey = editFirecrawlKey.text.toString().trim(),
 
             orchestratorProvider = providerNames[spinnerOrchestratorProvider.selectedItemPosition],
             orchestratorModel = spinnerOrchestratorModel.selectedItem?.toString() ?: "gemini-2.0-flash",
@@ -504,6 +525,40 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(intent)
         } else {
             Toast.makeText(this, "Twoja wersja Androida nie wymaga osobnego ustawienia dla tła.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+
+    private fun exportSettingsFile(uri: Uri) {
+        try {
+            val json = settingsManager.exportSettingsToJson(currentSettings)
+            contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(json.toByteArray())
+            }
+            Toast.makeText(this, "Settings exported successfully", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importSettingsFile(uri: Uri) {
+        try {
+            val json = contentResolver.openInputStream(uri)?.use { stream ->
+                stream.bufferedReader().use { it.readText() }
+            } ?: throw Exception("Could not read file")
+
+            val newSettings = settingsManager.importSettingsFromJson(json)
+            
+            lifecycleScope.launch {
+                settingsManager.saveSettings(newSettings)
+                currentSettings = newSettings
+                runOnUiThread {
+                    populateUI(newSettings)
+                    Toast.makeText(this@SettingsActivity, "Settings imported successfully", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 }

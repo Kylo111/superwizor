@@ -11,7 +11,10 @@ data class AppSettings(
     val jinaApiKey: String = "",
     val googleDirectionsApiKey: String = "",
     val notionApiKey: String = "",
+
     val notionParentPageId: String = "",
+    val serperApiKey: String = "",
+    val firecrawlApiKey: String = "",
 
     // ──────────── Deep Research Provider ────────────
     val deepResearchProvider: String = "perplexity",  // "perplexity" | "jina"

@@ -25,7 +25,10 @@ class SettingsManager(private val context: Context) {
         val JINA_API_KEY = stringPreferencesKey("jina_api_key")
         val GOOGLE_DIRECTIONS_API_KEY = stringPreferencesKey("google_directions_api_key")
         val NOTION_API_KEY = stringPreferencesKey("notion_api_key")
+
         val NOTION_PARENT_PAGE_ID = stringPreferencesKey("notion_parent_page_id")
+        val SERPER_API_KEY = stringPreferencesKey("serper_api_key")
+        val FIRECRAWL_API_KEY = stringPreferencesKey("firecrawl_api_key")
 
         val DEEP_RESEARCH_PROVIDER = stringPreferencesKey("deep_research_provider")
 
@@ -63,7 +66,10 @@ class SettingsManager(private val context: Context) {
             jinaApiKey = prefs[Keys.JINA_API_KEY] ?: "",
             googleDirectionsApiKey = prefs[Keys.GOOGLE_DIRECTIONS_API_KEY] ?: "",
             notionApiKey = prefs[Keys.NOTION_API_KEY] ?: "",
+
             notionParentPageId = prefs[Keys.NOTION_PARENT_PAGE_ID] ?: "",
+            serperApiKey = prefs[Keys.SERPER_API_KEY] ?: "",
+            firecrawlApiKey = prefs[Keys.FIRECRAWL_API_KEY] ?: "",
 
             deepResearchProvider = prefs[Keys.DEEP_RESEARCH_PROVIDER] ?: "perplexity",
 
@@ -105,7 +111,10 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.JINA_API_KEY] = settings.jinaApiKey
             prefs[Keys.GOOGLE_DIRECTIONS_API_KEY] = settings.googleDirectionsApiKey
             prefs[Keys.NOTION_API_KEY] = settings.notionApiKey
+
             prefs[Keys.NOTION_PARENT_PAGE_ID] = settings.notionParentPageId
+            prefs[Keys.SERPER_API_KEY] = settings.serperApiKey
+            prefs[Keys.FIRECRAWL_API_KEY] = settings.firecrawlApiKey
 
             prefs[Keys.DEEP_RESEARCH_PROVIDER] = settings.deepResearchProvider
 
@@ -160,5 +169,16 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.WORKER_PROVIDER] = provider
             prefs[Keys.WORKER_MODEL] = model
         }
+    }
+
+
+    // ──────────── Export / Import (JSON) ────────────
+
+    fun exportSettingsToJson(settings: AppSettings): String {
+        return kotlinx.serialization.json.Json { prettyPrint = true }.encodeToString(AppSettings.serializer(), settings)
+    }
+
+    fun importSettingsFromJson(json: String): AppSettings {
+        return kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(AppSettings.serializer(), json)
     }
 }

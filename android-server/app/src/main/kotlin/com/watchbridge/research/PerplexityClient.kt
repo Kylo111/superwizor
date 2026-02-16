@@ -53,13 +53,22 @@ class PerplexityClient(private val apiKey: String) {
      * @param filters Optional date/recency filters
      * @return Pair of (response text, list of citation URLs)
      */
-    suspend fun search(prompt: String, filters: ResearchFilters?): Pair<String, List<String>> {
-        Log.d(TAG, "Searching Perplexity (sonar-pro): '${prompt.take(80)}...' with filters=$filters")
+    /**
+     * Perform a deep research query using Perplexity sonar models.
+     *
+     * @param prompt The research prompt from the Orchestrator
+     * @param filters Optional date/recency filters
+     * @param reasoningEffort 'high' uses sonar-reasoning-pro, else sonar-pro
+     * @return Pair of (response text, list of citation URLs)
+     */
+    suspend fun search(prompt: String, filters: ResearchFilters?, reasoningEffort: String = "medium"): Pair<String, List<String>> {
+        val model = if (reasoningEffort == "high") "sonar-reasoning-pro" else "sonar-pro"
+        Log.d(TAG, "Searching Perplexity ($model): '${prompt.take(80)}...' with filters=$filters")
 
         // Validate filters if present
         filters?.validate()
 
-        val requestBody = buildRequestBody(prompt, filters)
+        val requestBody = buildRequestBody(prompt, filters, model)
         Log.d(TAG, "Request body: $requestBody")
 
         val httpResponse: HttpResponse = client.post("$BASE_URL/chat/completions") {
@@ -82,9 +91,9 @@ class PerplexityClient(private val apiKey: String) {
     /**
      * Build OpenAI-compatible request body for Perplexity /chat/completions.
      */
-    private fun buildRequestBody(prompt: String, filters: ResearchFilters?): JsonObject =
+    private fun buildRequestBody(prompt: String, filters: ResearchFilters?, model: String): JsonObject =
         buildJsonObject {
-            put("model", "sonar-pro")
+            put("model", model)
 
             // Messages array (OpenAI format)
             put("messages", buildJsonArray {
@@ -98,17 +107,19 @@ class PerplexityClient(private val apiKey: String) {
                 })
             })
 
-            // Web search options (filters + forced pro search)
-            put("web_search_options", buildJsonObject {
-                put("search_type", "pro") // Force Pro Search
-                if (filters != null) {
-                    filters.searchRecencyFilter?.let { put("search_recency_filter", it) }
-                    filters.searchAfterDateFilter?.let { put("search_after_date_filter", it) }
-                    filters.searchBeforeDateFilter?.let { put("search_before_date_filter", it) }
-                    filters.lastUpdatedAfterFilter?.let { put("last_updated_after_filter", it) }
-                    filters.lastUpdatedBeforeFilter?.let { put("last_updated_before_filter", it) }
-                }
-            })
+            // Top-level optional parameters
+            if (filters != null) {
+                // Perplexity only clearly documents search_recency_filter at top level
+                // search_recency_filter: "month", "week", "day", "hour"
+                filters.searchRecencyFilter?.let { put("search_recency_filter", it) }
+                
+                // Other Date filters are NOT standard Perplexity API params in chat/completions
+                // They might be ignored or need to be part of the prompt.
+                // For now, only recency is passed as API param.
+            }
+            
+            // Explicitly request citations? It's default for Sonar.
+            // put("return_citations", true) 
         }
 
     private fun hasAnyFilter(filters: ResearchFilters): Boolean =
