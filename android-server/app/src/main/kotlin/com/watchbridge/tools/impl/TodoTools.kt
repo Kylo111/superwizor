@@ -11,14 +11,14 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class AddTodoTool : Tool {
     override val name = "add_todo"
-    override val description = "Dodaje nowe zadanie do listy TODO."
-    override val parametersSchema = """{"type":"object","properties":{"title":{"type":"string","description":"Tytuł zadania"},"description":{"type":"string","description":"Opcjonalny opis"},"priority":{"type":"string","description":"Priorytet: urgent|high|normal|low (domyślnie normal)"},"deadline":{"type":"string","description":"Opcjonalny deadline w formacie YYYY-MM-DD"}},"required":["title"]}"""
+    override val description = "Adds a new task to the TODO list."
+    override val parametersSchema = """{"type":"object","properties":{"title":{"type":"string","description":"Task title"},"description":{"type":"string","description":"Optional description"},"priority":{"type":"string","description":"Priority: urgent|high|normal|low (default: normal)"},"deadline":{"type":"string","description":"Optional deadline: YYYY-MM-DD"}},"required":["title"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
             val args = Json.parseToJsonElement(arguments).jsonObject
             val title = args["title"]?.jsonPrimitive?.content
-                ?: return ToolResult.failure("Brak tytułu")
+                ?: return ToolResult.failure("Missing title")
             val description = args["description"]?.jsonPrimitive?.content
             val priority = args["priority"]?.jsonPrimitive?.content ?: "normal"
             val deadlineStr = args["deadline"]?.jsonPrimitive?.content
@@ -42,17 +42,17 @@ class AddTodoTool : Tool {
                 "low" -> "🟢"
                 else -> "🟡"
             }
-            ToolResult.success("$priorityEmoji Dodano zadanie: $title (ID: $id)")
+            ToolResult.success("$priorityEmoji Added task: $title (ID: $id)")
         } catch (e: Exception) {
-            ToolResult.failure("Błąd dodawania TODO: ${e.message}")
+            ToolResult.failure("Error: ${e.message}")
         }
     }
 }
 
 class ListTodosTool : Tool {
     override val name = "list_todos"
-    override val description = "Listuje aktywne (niezakończone) zadania z listy TODO."
-    override val parametersSchema = """{"type":"object","properties":{"all":{"type":"boolean","description":"Jeśli true — pokaż też zakończone"}},"required":[]}"""
+    override val description = "Lists active (incomplete) TODO tasks."
+    override val parametersSchema = """{"type":"object","properties":{"all":{"type":"boolean","description":"If true, show completed as well"}},"required":[]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
@@ -63,7 +63,7 @@ class ListTodosTool : Tool {
             val todos = if (showAll) dao.getAllTodos() else dao.getActiveTodos()
 
             if (todos.isEmpty()) {
-                ToolResult.success("Lista TODO jest pusta 🎉")
+                ToolResult.success("TODO list is empty 🎉")
             } else {
                 val lines = todos.map { todo ->
                     val check = if (todo.done) "✅" else "⬜"
@@ -79,15 +79,15 @@ class ListTodosTool : Tool {
                 ToolResult.success("TODO:\n${lines.joinToString("\n")}")
             }
         } catch (e: Exception) {
-            ToolResult.failure("Błąd odczytu TODO: ${e.message}")
+            ToolResult.failure("Error: ${e.message}")
         }
     }
 }
 
 class CompleteTodoTool : Tool {
     override val name = "complete_todo"
-    override val description = "Oznacza zadanie jako zakończone."
-    override val parametersSchema = """{"type":"object","properties":{"id":{"type":"integer","description":"ID zadania do zakończenia"}},"required":["id"]}"""
+    override val description = "Marks a task as completed."
+    override val parametersSchema = """{"type":"object","properties":{"id":{"type":"integer","description":"Task ID to complete"}},"required":["id"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {

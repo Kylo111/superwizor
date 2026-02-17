@@ -13,8 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class ListContactsTool : Tool {
     override val name = "list_contacts"
-    override val description = "Wyszukuje kontakty z książki telefonicznej po nazwie. Zwraca imię, numer telefonu i email."
-    override val parametersSchema = """{"type":"object","properties":{"query":{"type":"string","description":"Nazwa kontaktu do wyszukania (pełna lub częściowa)"}},"required":["query"]}"""
+    override val description = "Searches contacts by name. Returns name, phone, and email."
+    override val parametersSchema = """{"type":"object","properties":{"query":{"type":"string","description":"Contact name to search (full or partial)"}},"required":["query"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {

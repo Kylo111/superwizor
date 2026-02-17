@@ -15,8 +15,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class SetAlarmTool : Tool {
     override val name = "set_alarm"
-    override val description = "Ustawia alarm na podaną godzinę. Opcjonalnie z etykietą."
-    override val parametersSchema = """{"type":"object","properties":{"hour":{"type":"integer","description":"Godzina (0-23)"},"minute":{"type":"integer","description":"Minuta (0-59)"},"label":{"type":"string","description":"Opcjonalna etykieta alarmu"}},"required":["hour","minute"]}"""
+    override val description = "Sets an alarm for a specific time. Optionally with a label."
+    override val parametersSchema = """{"type":"object","properties":{"hour":{"type":"integer","description":"Hour (0-23)"},"minute":{"type":"integer","description":"Minute (0-59)"},"label":{"type":"string","description":"Optional alarm label"}},"required":["hour","minute"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {

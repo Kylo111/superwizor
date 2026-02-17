@@ -30,14 +30,14 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class NavigateToTool : Tool {
     override val name = "navigate_to"
-    override val description = "Uruchamia nawigację w Google Maps do podanego adresu lub celu."
-    override val parametersSchema = """{"type":"object","properties":{"destination":{"type":"string","description":"Adres lub nazwa miejsca docelowego"},"mode":{"type":"string","description":"Tryb: driving|walking|bicycling|transit (domyślnie driving)"}},"required":["destination"]}"""
+    override val description = "Launches Google Maps navigation to the specified destination."
+    override val parametersSchema = """{"type":"object","properties":{"destination":{"type":"string","description":"Target address or place name"},"mode":{"type":"string","description":"Mode: driving|walking|bicycling|transit (default: driving)"}},"required":["destination"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
             val args = Json.parseToJsonElement(arguments).jsonObject
             val destination = args["destination"]?.jsonPrimitive?.content
-                ?: return ToolResult.failure("Brak celu")
+                ?: return ToolResult.failure("Missing destination")
             val mode = args["mode"]?.jsonPrimitive?.content ?: "driving"
 
             val modeCode = when (mode) {
@@ -47,7 +47,7 @@ class NavigateToTool : Tool {
                 else -> "d"
             }
 
-            Log.i("NavigateToTool", "Uruchamiam Proxy nawigacji do: $destination (tryb: $modeCode)")
+            Log.i("NavigateToTool", "Launches Navigation Proxy to: $destination (mode: $modeCode)")
             
             val resultDeferred = CompletableDeferred<ToolResult>()
             
@@ -94,17 +94,17 @@ class NavigateToTool : Tool {
                         pendingIntent.send()
                     }
                     
-                    Toast.makeText(context.appContext, "Uruchamiam: $destination", Toast.LENGTH_SHORT).show()
-                    resultDeferred.complete(ToolResult.success("🗺 Uruchomiłem nawigację do: $destination. Jeżeli nawigacja się nie uruchomiła, spróbuj jeszcze raz z aktywnym ekranem."))
+                    Toast.makeText(context.appContext, "Navigation: $destination", Toast.LENGTH_SHORT).show()
+                    resultDeferred.complete(ToolResult.success("🗺 Started navigation to: $destination. If it didn't open, ensure screen is on."))
                 } catch (e: Exception) {
                     Log.e("NavigateToTool", "Critical error launch: ${e.message}", e)
-                    resultDeferred.complete(ToolResult.failure("Błąd uruchamiania: ${e.message}"))
+                    resultDeferred.complete(ToolResult.failure("Launch error: ${e.message}"))
                 }
             }
 
             resultDeferred.await()
         } catch (e: Exception) {
-            ToolResult.failure("Błąd nawigacji: ${e.message}")
+            ToolResult.failure("Navigation error: ${e.message}")
         }
     }
 }
@@ -114,8 +114,8 @@ class NavigateToTool : Tool {
  */
 class GetDirectionsTool : Tool {
     override val name = "get_directions"
-    override val description = "Pobiera trasę komunikacją miejską (lub innym środkiem) z Google Directions API."
-    override val parametersSchema = """{"type":"object","properties":{"origin":{"type":"string","description":"Punkt startowy (adres lub 'current' dla bieżącej lokalizacji)"},"destination":{"type":"string","description":"Punkt docelowy"},"mode":{"type":"string","description":"Tryb: transit|driving|walking|bicycling (domyślnie transit)"},"departure_time":{"type":"string","description":"Opcjonalnie: czas odjazdu w formacie HH:MM (domyślnie teraz)"}},"required":["origin","destination"]}"""
+    override val description = "Gets directions using Google Directions API (useful for public transport logic)."
+    override val parametersSchema = """{"type":"object","properties":{"origin":{"type":"string","description":"Start address or 'current'"},"destination":{"type":"string","description":"Target address"},"mode":{"type":"string","description":"Mode: transit|driving|walking|bicycling (default: transit)"},"departure_time":{"type":"string","description":"Optional: departure time HH:MM (default: now)"}},"required":["origin","destination"]}"""
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = HttpClient(OkHttp) {
@@ -126,14 +126,14 @@ class GetDirectionsTool : Tool {
         return try {
             val args = json.parseToJsonElement(arguments).jsonObject
             val origin = args["origin"]?.jsonPrimitive?.content
-                ?: return ToolResult.failure("Brak punktu startowego")
+                ?: return ToolResult.failure("Missing origin")
             val destination = args["destination"]?.jsonPrimitive?.content
-                ?: return ToolResult.failure("Brak celu")
+                ?: return ToolResult.failure("Missing destination")
             val mode = args["mode"]?.jsonPrimitive?.content ?: "transit"
 
             val apiKey = context.settings.googleDirectionsApiKey
             if (apiKey.isBlank()) {
-                return ToolResult.failure("Brak klucza Google Directions API — skonfiguruj w Ustawieniach")
+                return ToolResult.failure("Missing Google Directions API Key")
             }
 
             val url = "https://maps.googleapis.com/maps/api/directions/json?" +
@@ -149,11 +149,11 @@ class GetDirectionsTool : Tool {
 
             if (routes.isNullOrEmpty()) {
                 val status = response["status"]?.jsonPrimitive?.content
-                return ToolResult.failure("Nie znaleziono trasy ($status)")
+                return ToolResult.failure("No route found ($status)")
             }
 
             val leg = routes[0].jsonObject["legs"]?.jsonArray?.get(0)?.jsonObject
-                ?: return ToolResult.failure("Brak danych o trasie")
+                ?: return ToolResult.failure("No route data")
 
             val duration = leg["duration"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
             val distance = leg["distance"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
@@ -183,8 +183,8 @@ class GetDirectionsTool : Tool {
 
                 if (lineName != null) {
                     val timeInfo = if (stepDepartTime != null && stepArriveTime != null) " [$stepDepartTime → $stepArriveTime]" else ""
-                    val stopsInfo = if (numStops != null) " ($numStops przyst.)" else ""
-                    val fromTo = if (departStop != null && arriveStop != null) " z $departStop do $arriveStop" else ""
+                    val stopsInfo = if (numStops != null) " ($numStops stops)" else ""
+                    val fromTo = if (departStop != null && arriveStop != null) " from $departStop to $arriveStop" else ""
                     "🚌 $lineName:$timeInfo$fromTo$stopsInfo ($stepDuration)"
                 } else {
                     "🚶 $instruction ($stepDuration)"
@@ -192,19 +192,19 @@ class GetDirectionsTool : Tool {
             }
 
             val result = buildString {
-                appendLine("🗺 Trasa: $startAddr → $endAddr")
-                if (departureTime != null) appendLine("🕐 Odjazd: $departureTime")
-                if (arrivalTime != null) appendLine("🏁 Przyjazd: $arrivalTime")
-                appendLine("⏱ Czas podróży: $duration | 📏 Dystans: $distance")
+                appendLine("🗺 Route: $startAddr → $endAddr")
+                if (departureTime != null) appendLine("🕐 Dep: $departureTime")
+                if (arrivalTime != null) appendLine("🏁 Arr: $arrivalTime")
+                appendLine("⏱ Duration: $duration | 📏 Distance: $distance")
                 if (steps != null) {
-                    appendLine("\nKroki:")
+                    appendLine("\nSteps:")
                     steps.forEach { appendLine("  $it") }
                 }
             }
 
             ToolResult.success(result.trim())
         } catch (e: Exception) {
-            ToolResult.failure("Błąd: ${e.message}")
+            ToolResult.failure("Error: ${e.message}")
         }
     }
 }
@@ -214,8 +214,8 @@ class GetDirectionsTool : Tool {
  */
 class SearchPlacesTool : Tool {
     override val name = "search_places"
-    override val description = "Wyszukuje miejsca (restauracje, sklepy, apteki, etc.) w okolicy podanej lokalizacji."
-    override val parametersSchema = """{"type":"object","properties":{"query":{"type":"string","description":"Zapytanie, np. 'apteka', 'restauracja włoska'"},"location":{"type":"string","description":"Lokalizacja: 'lat,lng' lub nazwa miasta (opcjonalnie)"},"radius":{"type":"integer","description":"Promień wyszukiwania w metrach (domyślnie 5000)"}},"required":["query"]}"""
+    override val description = "Searches for nearby places (restaurants, shops, etc.) using Google Places API."
+    override val parametersSchema = """{"type":"object","properties":{"query":{"type":"string","description":"Search query e.g. 'pharmacy'"},"location":{"type":"string","description":"Target location: 'lat,lng' or city name (optional)"},"radius":{"type":"integer","description":"Search radius in meters (default 5000)"}},"required":["query"]}"""
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = HttpClient(OkHttp) {

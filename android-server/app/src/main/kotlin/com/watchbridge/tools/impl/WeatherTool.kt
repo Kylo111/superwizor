@@ -22,8 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class GetWeatherTool : Tool {
     override val name = "get_weather"
-    override val description = "Pobiera aktualną pogodę i prognozę dla podanej lokalizacji (współrzędne lub nazwa miasta)."
-    override val parametersSchema = """{"type":"object","properties":{"latitude":{"type":"number","description":"Szerokość geograficzna"},"longitude":{"type":"number","description":"Długość geograficzna"},"city":{"type":"string","description":"Alternatywnie: nazwa miasta (jeśli brak współrzędnych)"}},"required":[]}"""
+    override val description = "Gets current weather and forecast for a location (coordinates or city name)."
+    override val parametersSchema = """{"type":"object","properties":{"latitude":{"type":"number","description":"Latitude"},"longitude":{"type":"number","description":"Longitude"},"city":{"type":"string","description":"Alternatively: city name (if coords missing)"}},"required":[]}"""
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = HttpClient(OkHttp) {

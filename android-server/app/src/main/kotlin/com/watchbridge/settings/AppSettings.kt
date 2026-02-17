@@ -16,6 +16,10 @@ data class AppSettings(
     val serperApiKey: String = "",
     val firecrawlApiKey: String = "",
 
+    // ──────────── Azure TTS ────────────
+    val azureTtsApiKey: String = "",
+    val azureTtsRegion: String = "",
+
     // ──────────── Deep Research Provider ────────────
     val deepResearchProvider: String = "perplexity",  // "perplexity" | "jina"
 

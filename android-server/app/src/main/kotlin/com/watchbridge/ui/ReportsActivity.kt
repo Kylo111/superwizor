@@ -30,6 +30,10 @@ import java.util.Locale
  */
 class ReportsActivity : AppCompatActivity() {
 
+    private lateinit var adapter: ReportsAdapter
+    private lateinit var recyclerView: RecyclerView
+    private lateinit var emptyView: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_reports)
@@ -37,33 +41,40 @@ class ReportsActivity : AppCompatActivity() {
         val toolbar = findViewById<MaterialToolbar>(R.id.reportsToolbar)
         toolbar.setNavigationOnClickListener { finish() }
 
-        val recyclerView = findViewById<RecyclerView>(R.id.reportsRecyclerView)
-        val emptyView = findViewById<TextView>(R.id.emptyReportsView)
+        recyclerView = findViewById(R.id.reportsRecyclerView)
+        emptyView = findViewById(R.id.emptyReportsView)
 
-        val items = loadReportItems()
-
-        if (items.isEmpty()) {
-            emptyView.visibility = View.VISIBLE
-            recyclerView.visibility = View.GONE
-        } else {
-            emptyView.visibility = View.GONE
-            recyclerView.visibility = View.VISIBLE
-            recyclerView.layoutManager = LinearLayoutManager(this)
-            recyclerView.adapter = ReportsAdapter(
-                items,
-                onReportClick = { filePath ->
+        recyclerView.layoutManager = LinearLayoutManager(this)
+        adapter = ReportsAdapter(
+            emptyList(),
+            onReportClick = { reportItem ->
+                if (reportItem.filePath.endsWith(".mp3")) {
+                    playAudioFile(reportItem.filePath)
+                } else {
                     val intent = Intent(this, MarkdownViewerActivity::class.java)
-                    intent.putExtra(MarkdownViewerActivity.EXTRA_FILE_PATH, filePath)
+                    intent.putExtra(MarkdownViewerActivity.EXTRA_FILE_PATH, reportItem.filePath)
                     startActivity(intent)
-                },
-                onReportLongClick = { item ->
-                    confirmDelete(item)
-                },
-                onProjectLongClick = { item ->
-                    confirmDelete(item)
                 }
-            )
+            },
+            onReportLongClick = { item -> confirmDelete(item) },
+            onProjectLongClick = { item -> confirmDelete(item) }
+        )
+        recyclerView.adapter = adapter
+
+        refreshList()
+    }
+
+    private fun playAudioFile(filePath: String) {
+        val intent = Intent(this, com.watchbridge.WatchBridgeService::class.java).apply {
+            action = "com.watchbridge.ACTION_PLAY_AUDIO"
+            putExtra("extra_file_path", filePath)
         }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        Toast.makeText(this, "Odtwarzanie audio...", Toast.LENGTH_SHORT).show()
     }
 
     private fun confirmDelete(item: ReportListItem) {
@@ -153,8 +164,6 @@ class ReportsActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
-        val recyclerView = findViewById<RecyclerView>(R.id.reportsRecyclerView)
-        val emptyView = findViewById<TextView>(R.id.emptyReportsView)
         val items = loadReportItems()
         if (items.isEmpty()) {
             emptyView.visibility = View.VISIBLE
@@ -162,24 +171,13 @@ class ReportsActivity : AppCompatActivity() {
         } else {
             emptyView.visibility = View.GONE
             recyclerView.visibility = View.VISIBLE
-            (recyclerView.adapter as? ReportsAdapter)?.updateItems(items)
+            adapter.updateItems(items)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        // Refresh list when coming back
-        val recyclerView = findViewById<RecyclerView>(R.id.reportsRecyclerView)
-        val emptyView = findViewById<TextView>(R.id.emptyReportsView)
-        val items = loadReportItems()
-        if (items.isEmpty()) {
-            emptyView.visibility = View.VISIBLE
-            recyclerView.visibility = View.GONE
-        } else {
-            emptyView.visibility = View.GONE
-            recyclerView.visibility = View.VISIBLE
-            (recyclerView.adapter as? ReportsAdapter)?.updateItems(items)
-        }
+        refreshList()
     }
 
     private fun loadReportItems(): List<ReportListItem> {
@@ -194,9 +192,10 @@ class ReportsActivity : AppCompatActivity() {
             ?: return emptyList()
 
         for (dir in projectDirs) {
-            val reports = dir.listFiles { f -> f.isFile && f.extension == "md" }
-                ?.sortedByDescending { it.lastModified() }
-                ?: continue
+            val reports = dir.listFiles { f -> 
+                f.isFile && (f.extension == "md" || f.extension == "mp3") 
+            }?.sortedByDescending { it.lastModified() } ?: continue
+            
             if (reports.isEmpty()) continue
 
             val projectName = dir.name.replace("_", " ")
@@ -215,14 +214,17 @@ class ReportsActivity : AppCompatActivity() {
                         .replace("_", " ")
                         .replaceFirstChar { it.uppercase() },
                     meta = "$dateStr  •  ${sizeKb}KB",
-                    filePath = report.absolutePath
+                    filePath = report.absolutePath,
+                    isAudio = report.extension == "mp3"
                 ))
             }
         }
 
-        // Also pick up any orphan .md files directly in reports/ (legacy)
-        val orphanFiles = reportsDir.listFiles { f -> f.isFile && f.extension == "md" }
-            ?.sortedByDescending { it.lastModified() }
+        // Also pick up any orphan files directly in reports/ (legacy)
+        val orphanFiles = reportsDir.listFiles { f -> 
+            f.isFile && (f.extension == "md" || f.extension == "mp3") 
+        }?.sortedByDescending { it.lastModified() }
+        
         if (orphanFiles != null && orphanFiles.isNotEmpty()) {
             items.add(0, ReportListItem.ProjectHeader(
                 name = "Bez projektu",
@@ -238,7 +240,8 @@ class ReportsActivity : AppCompatActivity() {
                         .replace("_", " ")
                         .replaceFirstChar { it.uppercase() },
                     meta = "$dateStr  •  ${sizeKb}KB",
-                    filePath = report.absolutePath
+                    filePath = report.absolutePath,
+                    isAudio = report.extension == "mp3"
                 ))
             }
         }
@@ -260,7 +263,8 @@ sealed class ReportListItem {
     data class ReportFile(
         val title: String,
         val meta: String,
-        val filePath: String
+        val filePath: String,
+        val isAudio: Boolean = false
     ) : ReportListItem()
 }
 
@@ -268,7 +272,7 @@ sealed class ReportListItem {
 
 class ReportsAdapter(
     private var allItems: List<ReportListItem>,
-    private val onReportClick: (String) -> Unit,
+    private val onReportClick: (ReportListItem.ReportFile) -> Unit,
     private val onReportLongClick: (ReportListItem.ReportFile) -> Unit,
     private val onProjectLongClick: (ReportListItem.ProjectHeader) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -354,9 +358,10 @@ class ReportsAdapter(
         private val metaView: TextView = view.findViewById(R.id.reportMeta)
 
         fun bind(item: ReportListItem.ReportFile) {
-            titleView.text = item.title
+            val icon = if (item.isAudio) "🎧 " else "📝 "
+            titleView.text = "$icon${item.title}"
             metaView.text = item.meta
-            itemView.setOnClickListener { onReportClick(item.filePath) }
+            itemView.setOnClickListener { onReportClick(item) }
             itemView.setOnLongClickListener {
                 onReportLongClick(item)
                 true

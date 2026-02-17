@@ -234,7 +234,7 @@ class OrchestratorEngine(
     }
 
     private suspend fun buildSystemPrompt(): String {
-        val toolDefs = toolRegistry.getToolDefinitions()
+
         val userCard = memoryManager.getUserCardAsJson()
         val reflective = memoryManager.getReflectiveMemoryAsMd()
         val metaSummary = memoryManager.getMetaSummary()
@@ -242,7 +242,6 @@ class OrchestratorEngine(
         val schedulesSummary = schedulerManager.buildSchedulesSummary()
 
         return systemPromptBuilder.build(
-            toolDefinitions = toolDefs,
             userCardJson = userCard,
             reflectiveMemory = reflective,
             metaSummary = metaSummary,

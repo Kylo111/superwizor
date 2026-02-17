@@ -28,16 +28,16 @@ class WorkerQueueTool(
 
     override val name = "list_worker_queue"
 
-    override val description = """Sprawdza status kolejki zadań (workerów). Pokazuje aktywne i zaplanowane zadania w tle.
-Jeśli podasz task_id — pokaże szczegółowy status konkretnego zadania (w tym wynik gdy zakończone).
-Bez parametrów — podsumowanie wszystkich aktywnych i ostatnich zadań + cyklicznych schedulerów."""
+    override val description = """Inspects the background worker queue (async tasks). Shows active and scheduled tasks.
+If 'task_id' is provided -> shows detailed status of a specific task (including result if finished).
+No params -> summary of all active and recent tasks + recurring schedules."""
 
     override val parametersSchema = """{
         "type": "object",
         "properties": {
             "task_id": {
                 "type": "string",
-                "description": "Opcjonalnie — ID konkretnego zadania do sprawdzenia (np. 'abc12345')"
+                "description": "Optional — Task ID to check (e.g. 'abc12345')"
             }
         },
         "required": []

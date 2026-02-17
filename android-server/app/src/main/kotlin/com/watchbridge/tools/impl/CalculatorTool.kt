@@ -13,8 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 class CalculatorTool : Tool {
     override val name = "calculate"
-    override val description = "Oblicza wyrażenie matematyczne. Obsługuje: +, -, *, /, ^, (), sqrt(), sin(), cos(), tan(), log(), abs()."
-    override val parametersSchema = """{"type":"object","properties":{"expression":{"type":"string","description":"Wyrażenie matematyczne do obliczenia, np. '(2 + 3) * 4 / 2'"}},"required":["expression"]}"""
+    override val description = "Evaluates mathematical expressions. Supports: +, -, *, /, ^, (), sqrt(), sin(), cos(), tan(), log(), abs()."
+    override val parametersSchema = """{"type":"object","properties":{"expression":{"type":"string","description":"Math expression to evaluate, e.g. '(2 + 3) * 4 / 2'"}},"required":["expression"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {

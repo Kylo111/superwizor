@@ -19,7 +19,7 @@ import java.util.Locale
 
 class GetLocationTool : Tool {
     override val name = "get_current_location"
-    override val description = "Pobiera aktualną lokalizację urządzenia (szerokość, długość i adres)."
+    override val description = "Gets the current device location (latitude, longitude, and address)."
     override val parametersSchema = """{"type":"object","properties":{},"required":[]}"""
 
     @SuppressLint("MissingPermission")

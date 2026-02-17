@@ -135,7 +135,11 @@ class ChatActivity : AppCompatActivity() {
 
     private fun startService() {
         val serviceIntent = Intent(this, WatchBridgeService::class.java)
-        ContextCompat.startForegroundService(this, serviceIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.startForegroundService(this, serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
     }
 
     /**

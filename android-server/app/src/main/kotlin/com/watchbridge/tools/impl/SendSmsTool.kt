@@ -13,8 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class SendSmsTool : Tool {
     override val name = "send_sms"
-    override val description = "Wysyła wiadomość SMS na podany numer telefonu."
-    override val parametersSchema = """{"type":"object","properties":{"phone_number":{"type":"string","description":"Numer telefonu odbiorcy"},"message":{"type":"string","description":"Treść wiadomości SMS"}},"required":["phone_number","message"]}"""
+    override val description = "Sends an SMS message to a phone number."
+    override val parametersSchema = """{"type":"object","properties":{"phone_number":{"type":"string","description":"Recipient phone number"},"message":{"type":"string","description":"SMS message content"}},"required":["phone_number","message"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {

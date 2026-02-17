@@ -12,8 +12,11 @@ import com.watchbridge.tools.ToolContext
 import com.watchbridge.tools.ToolResult
 import com.watchbridge.workers.AsyncTaskManager
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.io.File
@@ -48,58 +51,67 @@ class DeepResearchTool(
 
     override val name = "deep_research"
 
-    override val description = """Przeprowadza głębokie badanie internetowe na zadany temat. Wykorzystuje wiele źródeł (Perplexity/Jina + Google Search) do zebrania informacji, a następnie generuje szczegółowy raport w formacie Markdown z tabelami, wnioskami i źródłami. Raport jest zapisywany jako plik .md w katalogu projektu.
+    override val description = """Performs deep internet research on a topic. Uses multiple sources (Perplexity/Jina + Google Search) to gather information, then generates a detailed Markdown report with tables, conclusions, and sources. Report is saved as a .md file.
 
-WAŻNE: To narzędzie działa ASYNCHRONICZNIE — zleca badanie w tle i natychmiast zwraca ID zadania. Badanie trwa kilka-kilkanaście minut. Status można sprawdzić narzędziem list_worker_queue.
+IMPORTANT: This tool is ASYNCHRONOUS — it immediately returns a task ID. The research runs in the background for 5-15 minutes. Check status using `list_worker_queue`.
 
-WAŻNE — dobierz reasoning_effort do tematu:
-- "low" → lifestyle, ciekawostki, porównania produktów, przepisy, rozrywka
-- "high" → prawo, medycyna, finanse, nauka, bezpieczeństwo, decyzje życiowe
+IMPORTANT — choose reasoning_effort:
+- "low" → lifestyle, comparisons, recipes, entertainment
+- "high" → law, medicine, finance, science, security, life decisions
 
-PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśli research pasuje do aktualnego projektu — podaj go jako project_name. Jeśli nie pasuje — utwórz nowy projekt (krótka nazwa 2-3 słowa) i zaktualizuj UserCard."""
+PROJECT: Check User Card `projects.current` and `projects.list`. Use matching project name. If new topic, create new project (short 2-3 word name) and update User Card."""
 
     override val parametersSchema = """{
         "type": "object",
         "properties": {
             "research_prompt": {
                 "type": "string",
-                "description": "Szczegółowy opis celu badania — co dokładnie zbadać"
+                "description": "Detailed description of the research goal"
             },
             "project_name": {
                 "type": "string",
-                "description": "Nazwa projektu badawczego (2-3 słowa). Raport zostanie zapisany w katalogu tego projektu. Domyślnie 'ogolne'."
+                "description": "Research project name (2-3 words). Report will be saved in this project folder. Default: 'ogolne'."
             },
             "search_recency_filter": {
                 "type": "string",
-                "description": "Filtr aktualności: 'day', 'week', 'month' lub 'year'. NIE łączyć z filtrami dat.",
+                "description": "Recency filter: 'day', 'week', 'month' or 'year'. DO NOT mix with date filters.",
                 "enum": ["day", "week", "month", "year"]
             },
             "search_after_date_filter": {
                 "type": "string",
-                "description": "Pokaż treści opublikowane po tej dacie. Format: MM/DD/YYYY (np. 3/1/2025)"
+                "description": "Show results published after this date. Format: MM/DD/YYYY"
             },
             "search_before_date_filter": {
                 "type": "string",
-                "description": "Pokaż treści opublikowane przed tą datą. Format: MM/DD/YYYY (np. 12/31/2025)"
+                "description": "Show results published before this date. Format: MM/DD/YYYY"
             },
             "last_updated_after_filter": {
                 "type": "string",
-                "description": "Pokaż treści zaktualizowane po tej dacie. Format: MM/DD/YYYY"
+                "description": "Show results updated after this date. Format: MM/DD/YYYY"
             },
             "last_updated_before_filter": {
                 "type": "string",
-                "description": "Pokaż treści zaktualizowane przed tą datą. Format: MM/DD/YYYY"
+                "description": "Show results updated before this date. Format: MM/DD/YYYY"
             },
             "reasoning_effort": {
                 "type": "string",
-                "description": "Głębokość badania: 'low' dla lifestyle/rozrywki, 'high' dla prawa/medycyny/nauki. Domyślnie 'high'.",
+                "description": "Research depth: 'low' for lifestyle, 'high' for complex topics. Default: 'high'.",
                 "enum": ["low", "medium", "high"]
+            },
+            "generate_audio": {
+                "type": "boolean",
+                "description": "If true, generates an audio version (podcast/narrator) after the report is created."
+            },
+            "audio_mode": {
+                "type": "string",
+                "enum": ["narrator", "podcast"],
+                "description": "Audio style: 'narrator' (summary) or 'podcast' (conversation). Default: 'narrator'."
             }
         },
         "required": ["research_prompt"]
     }"""
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     /**
      * Validates inputs and immediately submits the research to AsyncTaskManager.
@@ -115,6 +127,10 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
             val deepResearchProvider = settings.deepResearchProvider
             val reasoningEffort = args["reasoning_effort"]?.jsonPrimitive?.content ?: "medium"
             val projectName = args["project_name"]?.jsonPrimitive?.content ?: "ogolne"
+            
+            // Audio parameters
+            val generateAudio = args["generate_audio"]?.jsonPrimitive?.booleanOrNull ?: false
+            val audioMode = args["audio_mode"]?.jsonPrimitive?.content ?: "narrator"
 
             // Parse filters (validated up-front, before async dispatch)
             val filters = ResearchFilters(
@@ -134,7 +150,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
             
             val useNewPipeline = (selectedProvider != "perplexity") && hasNewPipelineKeys
             
-            Log.i(TAG, "Pipeline selection: Provider=$selectedProvider, HasKeys=$hasNewPipelineKeys -> UseNewPipeline=$useNewPipeline")
+            Log.i(TAG, "Pipeline selection: Provider=$selectedProvider, HasKeys=$hasNewPipelineKeys -> UseNewPipeline=$useNewPipeline, Audio=$generateAudio")
 
             if (!useNewPipeline) {
                 // Legacy validation for Perplexity or Jina DeepSearch
@@ -158,12 +174,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
                 return ToolResult.failure("Brak klucza LLM (Gemini lub OpenRouter) do syntezy raportu. Skonfiguruj go w Ustawieniach.")
             }
 
-            Log.e(TAG, "DEBUG: execute called with args: $arguments")
-            println("DEBUG: execute called with args: $arguments")
-
             Log.i(TAG, "Submitting deep research (fire-and-forget): '${researchPrompt.take(80)}...' pipeline=$useNewPipeline project=$projectName")
-            println("DEBUG: Submitting task...")
-
 
             // ── Submit to AsyncTaskManager ──
             val taskId = asyncTaskManager.submitTask(
@@ -179,14 +190,27 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
                         reasoningEffort = reasoningEffort,
                         projectName = projectName,
                         filters = filters,
-                        useNewPipeline = useNewPipeline
+                        useNewPipeline = useNewPipeline,
+                        generateAudio = generateAudio,
+                        audioMode = audioMode
                     )
                 } catch (e: Exception) {
-                    Log.e(TAG, "Deep research FAILED", e)
+                    val errorMsg = "Deep research FAILED: ${e.message}\nStack: ${e.stackTraceToString()}"
+                    Log.e(TAG, errorMsg)
+                    
+                    // Write to file for debugging
+                    try {
+                        val errorFile = File(context.appContext.filesDir, "deep_research_error.txt")
+                        errorFile.writeText(errorMsg)
+                        Log.i(TAG, "Error saved to ${errorFile.absolutePath}")
+                    } catch (ioe: Exception) {
+                        Log.e(TAG, "Failed to save error log", ioe)
+                    }
+
                     sendNotification(
                         context.appContext,
                         "Błąd raportu: $projectName",
-                        "Nie udało się wygenerować raportu: ${e.message?.take(100)}",
+                        "Szczegóły w pliku: deep_research_error.txt (błąd: ${e.message?.take(50)})",
                         null
                     )
                     throw e
@@ -219,76 +243,79 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         reasoningEffort: String,
         projectName: String,
         filters: ResearchFilters,
-        useNewPipeline: Boolean // This flag is now "are Serper/Firecrawl keys available?"
+        useNewPipeline: Boolean, // This flag is now "are Serper/Firecrawl keys available?"
+        generateAudio: Boolean,
+        audioMode: String
     ): String {
         val settings = context.settings
         
         // Prepare tasks
-        var legacyResult: Pair<String, List<String>>? = null
-        var modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument> = emptyList()
-
-        Log.i(TAG, "Starting Combined Deep Research. Provider=$deepResearchProvider, NewPipelineKeys=$useNewPipeline")
-
-        kotlinx.coroutines.coroutineScope {
-            // Task A: Legacy Research (Perplexity or Jina DeepSearch)
-            val legacyJob = async {
+        // Prepare tasks
+        // Use Deferred<Result<...>> to capture success or failure
+        // Wait for both results
+        val (legacyResultTry, modularResultTry) = kotlinx.coroutines.coroutineScope {
+            val legacyDeferred = async {
                 try {
-                    Log.d(TAG, "Task A: Starting Legacy Web Search via $deepResearchProvider...")
-                    when (deepResearchProvider) {
-                        "jina" -> {
-                            if (settings.jinaApiKey.isNotBlank()) {
-                                JinaDeepSearchClient(settings.jinaApiKey).search(researchPrompt, reasoningEffort)
-                            } else {
-                                Log.w(TAG, "Task A SKIPPED: Missing Jina API Key")
-                                null
-                            }
-                        }
-                        else -> { // perplexity
-                            if (settings.perplexityApiKey.isNotBlank()) {
-                                PerplexityClient(settings.perplexityApiKey).search(researchPrompt, filters)
-                            } else {
-                                Log.w(TAG, "Task A SKIPPED: Missing Perplexity API Key")
-                                null
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Task A FAILED: Legacy search error", e)
-                    null
+                     Log.d(TAG, "Task A: Starting Legacy Web Search via $deepResearchProvider...")
+                     val res = when (deepResearchProvider) {
+                         "jina" -> {
+                             if (settings.jinaApiKey.isNotBlank()) {
+                                 JinaDeepSearchClient(settings.jinaApiKey).search(researchPrompt, reasoningEffort)
+                             } else {
+                                 throw IllegalStateException("Brak klucza Jina API")
+                             }
+                         }
+                         else -> { // perplexity
+                             if (settings.perplexityApiKey.isNotBlank()) {
+                                 PerplexityClient(settings.perplexityApiKey).search(researchPrompt, filters)
+                             } else {
+                                 throw IllegalStateException("Brak klucza Perplexity API")
+                             }
+                         }
+                     }
+                     Result.success(res)
+                } catch (e: Throwable) {
+                     Result.failure(e)
                 }
             }
 
-            // Task B: Modular Pipeline (Serper + Firecrawl + Jina Rerank)
-            val modularJob = async {
-                if (useNewPipeline) {
-                    try {
+            val modularDeferred = async {
+                try {
+                    if (useNewPipeline) {
                         Log.d(TAG, "Task B: Starting Modular Pipeline (Serper+Firecrawl)...")
                         val orchestrator = com.watchbridge.research.pipeline.DeepResearchOrchestrator(settings)
-                        orchestrator.gatherResearch(
+                        val res = orchestrator.gatherResearch(
                             prompt = researchPrompt,
                             recencyFilter = filters.searchRecencyFilter
                         ) { status -> Log.d(TAG, "Modular Status: $status") }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Task B FAILED: Modular pipeline error", e)
-                        emptyList()
+                        Result.success(res)
+                    } else {
+                        Result.failure(IllegalStateException("Brak kluczy Serper/Firecrawl - pominięto Modular Pipeline"))
                     }
-                } else {
-                    Log.w(TAG, "Task B SKIPPED: Missing Serper/Firecrawl Keys")
-                    emptyList()
+                } catch (e: Throwable) {
+                    Result.failure(e)
                 }
             }
             
-            // Wait for both
-            legacyResult = legacyJob.await()
-            modularDocs = modularJob.await()
+            Pair(legacyDeferred.await(), modularDeferred.await())
         }
 
-        // Validate results
+        val legacyResult = legacyResultTry.getOrNull()
+        val modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument> = modularResultTry.getOrDefault(emptyList())
+
+        // Validate results with detailed explanation from exceptions
         if (legacyResult == null && modularDocs.isEmpty()) {
-            throw RuntimeException("Obie ścieżki badawcze (Legacy i Modular) zawiodły. Sprawdź klucze API.")
+            val legacyError = legacyResultTry.exceptionOrNull()?.message ?: "Nieznany błąd Legacy"
+            val modularError = modularResultTry.exceptionOrNull()?.message ?: "Nieznany błąd Modular"
+            
+            val msg = "RAPORT NIEUDANY. Obie ścieżki badawcze zawiodły.\n" +
+                      "1. Legacy ($deepResearchProvider): $legacyError\n" +
+                      "2. Modular: $modularError"
+            Log.e(TAG, msg)
+            throw RuntimeException(msg)
         }
 
-        val (legacyText, legacySources) = legacyResult ?: ("" to emptyList())
+        val (legacyText, legacySources) = legacyResult ?: ("" to emptyList<String>())
         val modularSources = modularDocs.map { it.url }
         val allSources = (legacySources + modularSources).distinct()
 
@@ -311,9 +338,18 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         }
 
         // ── Phase 3: Synthesis ──
+    // ── Phase 3: Synthesis ──
         Log.i(TAG, "Phase 3: Synthesizing Combined Report...")
+        
+        // Sanitize prompt for synthesis to avoid "leakage" of audio instructions into the text report
+        // If the user said "Research X and make a podcast", we want the report to just be about X.
+        val sanitizedPromptForSynthesis = researchPrompt
+            .replace(Regex("(?i)(generate|make|create|write).{0,10}(podcast|audio|mp3|script)"), "")
+            .replace(Regex("(?i)(podcast|audio|mp3)"), "")
+            .trim()
+
         val synthesisPrompt = buildCombinedSynthesisPrompt(
-            originalPrompt = researchPrompt,
+            originalPrompt = sanitizedPromptForSynthesis.ifBlank { researchPrompt }, // fallback if we stripped everything
             legacyProviderName = deepResearchProvider,
             legacyText = legacyText,
             legacySources = legacySources,
@@ -342,9 +378,26 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         sendNotification(
             context.appContext,
             "Raport gotowy: $projectName",
-            "Badanie zakończone (Combined). Kliknij, aby zobaczyć.",
+            "Badanie zakończone. Kliknij, aby zobaczyć.",
             localPath
         )
+
+        // ── Phase 6: Audio Chaining ──
+        if (generateAudio) {
+            try {
+                Log.i(TAG, "Chaining Audio Worker (Mode: $audioMode)...")
+                val audioArgs = buildJsonObject {
+                    put("source_text", localPath)
+                    put("mode", audioMode)
+                    put("project_name", projectName)
+                    put("autoplay", true) 
+                }.toString()
+                
+                AudioWorkerTool(asyncTaskManager).execute(audioArgs, context)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to chain Audio Worker", e)
+            }
+        }
 
         return summary
     }
@@ -413,8 +466,6 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         val channelId = "watch_bridge_channel_v2" // Must match WatchBridgeService.CHANNEL_ID
 
         val intent = if (filePath != null) {
-            // Open ReportsActivity with specific project/file if possible, or just ReportsActivity
-            // For now, let's just open ReportsActivity
             android.content.Intent(context, com.watchbridge.ui.ReportsActivity::class.java).apply {
                 flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -432,7 +483,7 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         )
 
         val notification = androidx.core.app.NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info) // Replace with app icon if available
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(message)
             .setContentIntent(pendingIntent)
@@ -443,7 +494,6 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         notificationManager.notify(System.currentTimeMillis().toInt(), notification)
     }
 
-
     private fun buildCombinedSynthesisPrompt(
         originalPrompt: String,
         legacyProviderName: String,
@@ -452,8 +502,14 @@ PROJEKT: Sprawdź w UserCard klucz "projects.aktualny" i "projects.lista". Jeśl
         modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument>,
         groundingText: String,
         groundingSources: List<String>
-    ): String = """
+    ): String {
+        val currentDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        return """
 Jesteś wybitnym analitykiem i researcherem. Twoim zadaniem jest stworzenie **BARDZO SZCZEGÓŁOWEGO, DŁUGIEGO i WYCZERPUJĄCEGO** raportu badawczego.
+
+## KONTEKST:
+- Data dzisiejsza: $currentDate (Używaj tej daty jako punktu odniesienia "teraz").
+- Nie jesteś producentem audio. Twoim jedynym celem jest TEKST RAPORTU.
 
 ## CEL BADANIA:
 $originalPrompt
@@ -488,8 +544,11 @@ ${groundingSources.joinToString("\n") { "- $it" }}
    - **Pełna Bibliografia** (na końcu): Lista numerowana wszystkich źródeł z linkami.
 3. **CYTOWANIA**: W tekście używaj przypisów [1], [2] odnoszących się do bibliografii. Każdy fakt musi mieć źródło.
 4. **JĘZYK**: Polski profesjonalny, akademicki/ekspercki.
-5. **HALUCYNACJE**: Opieraj się WYŁĄCZNIE na dostarczonych materiałach. Jeśli czegoś nie ma w źródłach, napisz "Brak danych w dostępnych źródłach" zamiast zmyślać.
+5. **TYLKO TEKST**: NIE generuj scenariuszy, dialogów, wstępów do podcastów ani znaczników audio. Tylko profesjonalny raport tekstowy.
+6. **DATA**: Pamiętaj, że dziś jest $currentDate.
+7. **HALUCYNACJE**: Opieraj się WYŁĄCZNIE na dostarczonych materiałach. Jeśli czegoś nie ma w źródłach, napisz "Brak danych w dostępnych źródłach" zamiast zmyślać.
 """.trimIndent()
+    }
 
 
     private fun saveLocalReport(
@@ -569,6 +628,7 @@ ${groundingSources.joinToString("\n") { "- $it" }}
         } else {
             appendLine("ℹ️ Notion: nie skonfigurowany — raport zapisany tylko lokalnie")
         }
+        
         appendLine()
         appendLine("📊 Źródła:")
         appendLine("  - Web Search: ${result.searchSources.size} cytowań")

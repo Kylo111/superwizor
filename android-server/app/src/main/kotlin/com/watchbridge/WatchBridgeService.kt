@@ -36,6 +36,7 @@ import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.post
+import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,251 +58,292 @@ class WatchBridgeService : Service() {
     private lateinit var schedulerManager: SchedulerManager
     private var server: io.ktor.server.engine.ApplicationEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
-
+//     private var mediaPlayer: android.media.MediaPlayer? = null
+//
     companion object {
         private const val TAG = "WatchBridgeService"
         const val CHANNEL_ID = "watch_bridge_channel_v2"
-        const val NOTIFICATION_ID = 1
         const val NEW_MESSAGE_CHANNEL_ID = "new_message_channel_v2"
+        const val MEDIA_CHANNEL_ID = "watch_bridge_media_channel" // New channel for media
+        const val NOTIFICATION_ID = 1
+        const val MEDIA_NOTIFICATION_ID = 100 // Separate ID for media
         const val SERVER_PORT = 8080
         const val ACTION_REPLY = "com.watchbridge.ACTION_REPLY"
+        const val ACTION_PLAY_AUDIO = "com.watchbridge.ACTION_PLAY_AUDIO"
+        const val ACTION_PAUSE_AUDIO = "com.watchbridge.ACTION_PAUSE_AUDIO"
+        const val ACTION_RESUME_AUDIO = "com.watchbridge.ACTION_RESUME_AUDIO"
+        const val ACTION_STOP_AUDIO = "com.watchbridge.ACTION_STOP_AUDIO"
+        const val EXTRA_FILE_PATH = "extra_file_path"
         const val KEY_TEXT_REPLY = "key_text_reply"
-        /** WakeLock timeout — renewed on every incoming request */
-        private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000  // 30 minutes
-        /** Restart delay when service is killed */
+        private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000
         private const val RESTART_DELAY_MS = 5_000L
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        val database = AppDatabase.getDatabase(this)
-        messageRepository = MessageRepository(database.messageDao())
-
-        // Initialize async infrastructure
-        asyncTaskManager = AsyncTaskManager()
-        schedulerManager = SchedulerManager(applicationContext)
-
-        // Initialize Orchestrator
-        val memoryRepository = MemoryRepository(database.memoryDao())
-        val settingsManager = SettingsManager(this)
-        val memoryManager = MemoryManager(memoryRepository)
-        val toolRegistry = ToolRegistryFactory.create(
-            asyncTaskManager = asyncTaskManager,
-            schedulerManager = schedulerManager,
-            settingsProvider = { settingsManager.getSettings() }
-        )
-
-        orchestratorEngine = OrchestratorEngine(
-            appContext = applicationContext,
-            settingsManager = settingsManager,
-            memoryManager = memoryManager,
-            toolRegistry = toolRegistry,
-            asyncTaskManager = asyncTaskManager,
-            schedulerManager = schedulerManager
-        )
-
-        createNotificationChannels()
-        startServer()
-
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchBridge::WakeLock")
-        refreshWakeLock()
-        Log.i(TAG, "Service created, WakeLock acquired with ${WAKELOCK_TIMEOUT_MS / 60000}min timeout")
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_REPLY) {
-            val remoteInput = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
-            val replyText = remoteInput?.getCharSequence(KEY_TEXT_REPLY)?.toString()
-
-            if (!replyText.isNullOrBlank()) {
-                serviceScope.launch {
-                    val result = orchestratorEngine.processCommand(replyText)
-                    showOrchestratorNotification(result.response)
+        when (intent?.action) {
+            ACTION_REPLY -> {
+                val remoteInput = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
+                val replyText = remoteInput?.getCharSequence(KEY_TEXT_REPLY)?.toString()
+                if (!replyText.isNullOrBlank()) {
+                    serviceScope.launch {
+                        val result = orchestratorEngine.processCommand(replyText)
+                        showOrchestratorNotification(result.response)
+                    }
                 }
             }
+            ACTION_PLAY_AUDIO -> {
+                val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
+                if (!filePath.isNullOrBlank()) {
+                    playAudio(filePath)
+                }
+            }
+            ACTION_PAUSE_AUDIO -> pauseAudio()
+            ACTION_RESUME_AUDIO -> resumeAudio()
+            ACTION_STOP_AUDIO -> stopAudio()
         }
 
-        val notification = createForegroundNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        updateForegroundNotification()
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    private var currentAudioPath: String? = null
+    private var isPaused: Boolean = false
+    private var mediaPlayer: android.media.MediaPlayer? = null
 
-    /**
-     * Called when the user swipes the app away from Recents.
-     * START_STICKY alone is unreliable on many ROMs — explicitly restart.
-     */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        Log.w(TAG, "onTaskRemoved — scheduling self-restart")
-        scheduleRestart()
-    }
-
-    override fun onDestroy() {
-        Log.w(TAG, "onDestroy — scheduling self-restart")
-        server?.stop(1000, 2000)
-        wakeLock?.let { if (it.isHeld) it.release() }
-        scheduleRestart()
-        super.onDestroy()
-    }
-
-    /**
-     * Refresh the WakeLock for another [WAKELOCK_TIMEOUT_MS] window.
-     * Called on every incoming HTTP request to keep the service alive
-     * while it is actively handling watch messages.
-     */
-    private fun refreshWakeLock() {
-        wakeLock?.let { wl ->
-            if (wl.isHeld) wl.release()
-            wl.acquire(WAKELOCK_TIMEOUT_MS)
-        }
-    }
-
-    /**
-     * Schedule a service restart via AlarmManager.
-     * Works even when Android kills the process.
-     */
-    private fun scheduleRestart() {
+    private fun playAudio(filePath: String) {
         try {
-            val restartIntent = Intent(this, WatchBridgeService::class.java)
-            val pendingIntent = PendingIntent.getService(
-                this, 0, restartIntent,
-                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + RESTART_DELAY_MS,
-                pendingIntent
-            )
-            Log.i(TAG, "Restart alarm scheduled in ${RESTART_DELAY_MS}ms")
+            logToFile("Playing audio: $filePath")
+            Log.i(TAG, "Playing audio: $filePath")
+            currentAudioPath = filePath
+            mediaPlayer?.release()
+            mediaPlayer = android.media.MediaPlayer().apply {
+                setDataSource(filePath)
+                setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                prepare()
+                start()
+                setOnCompletionListener {
+                    Log.i(TAG, "Audio playback completed")
+                    stopAudio()
+                }
+            }
+            isPaused = false
+            updateForegroundNotification()
+            refreshWakeLock()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to schedule restart alarm", e)
+            Log.e(TAG, "Failed to play audio", e)
+            logToFile("Failed to play audio: ${e.message}")
+        }
+    }
+    
+    private fun pauseAudio() {
+        mediaPlayer?.let {
+            if (it.isPlaying) {
+                it.pause()
+                isPaused = true
+                updateForegroundNotification()
+            }
+        }
+    }
+    
+    private fun resumeAudio() {
+        mediaPlayer?.let {
+            if (!it.isPlaying && isPaused) {
+                it.start()
+                isPaused = false
+                updateForegroundNotification()
+            }
+        }
+    }
+    
+    private fun stopAudio() {
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = null
+            currentAudioPath = null
+            isPaused = false
+            updateForegroundNotification()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error stopping audio", e)
         }
     }
 
-    private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Watch Bridge Status",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                description = "Background service for watch bridge"
-            }
+    private fun updateForegroundNotification() {
+        val isPlaying = mediaPlayer?.isPlaying == true
+        val isMediaActive = currentAudioPath != null
 
-            val newMessageChannel = NotificationChannel(
-                NEW_MESSAGE_CHANNEL_ID,
-                "New Messages",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Notifications for new messages from watch"
+        val notification = if (isMediaActive) {
+            val title = currentAudioPath?.substringAfterLast("/") ?: "Odtwarzanie audio"
+            val text = if (isPlaying) "Odtwarzanie..." else "Wstrzymano"
+            
+            // Actions
+            val pauseResumeIntent = Intent(this, WatchBridgeService::class.java).apply {
+                action = if (isPlaying) ACTION_PAUSE_AUDIO else ACTION_RESUME_AUDIO
             }
+            val pauseResumePending = PendingIntent.getService(this, 101, pauseResumeIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val pauseResumeAction = NotificationCompat.Action.Builder(
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (isPlaying) "Pauza" else "Wznów",
+                pauseResumePending
+            ).build()
+            
+            val stopIntent = Intent(this, WatchBridgeService::class.java).apply { action = ACTION_STOP_AUDIO }
+            val stopPending = PendingIntent.getService(this, 102, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val stopAction = NotificationCompat.Action.Builder(android.R.drawable.ic_delete, "Stop", stopPending).build()
 
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
-            notificationManager.createNotificationChannel(newMessageChannel)
+            val openIntent = Intent(this, com.watchbridge.ui.ChatActivity::class.java)
+            val openPending = PendingIntent.getActivity(this, 103, openIntent, PendingIntent.FLAG_IMMUTABLE)
+
+            NotificationCompat.Builder(this, MEDIA_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentIntent(openPending)
+                .addAction(pauseResumeAction)
+                .addAction(stopAction)
+                .setOngoing(true)
+                .setStyle(androidx.media.app.NotificationCompat.MediaStyle().setShowActionsInCompactView(0, 1))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+        } else {
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, com.watchbridge.ui.ChatActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+
+            NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Watch Bridge")
+                .setContentText("Listening for watch messages on port $SERVER_PORT")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .build()
         }
-    }
 
-    private fun createForegroundNotification(): Notification {
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MessagesActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Watch Bridge")
-            .setContentText("Listening for watch messages on port $SERVER_PORT")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
+        startForeground(NOTIFICATION_ID, notification)
     }
 
     private fun startServer() {
-        server = embeddedServer(Netty, port = SERVER_PORT, configure = {
-            // LLM calls + tool rounds can take 30-60s
-            responseWriteTimeoutSeconds = 120
-            requestReadTimeoutSeconds = 30
-        }) {
-            install(ContentNegotiation) {
-                json(Json {
-                    ignoreUnknownKeys = true
-                    isLenient = true
-                })
-            }
-            install(CORS) {
-                anyHost()
-            }
+        try {
+            logToFile("Starting Ktor server on port $SERVER_PORT...")
+            Log.i(TAG, "Starting Ktor server on port $SERVER_PORT...")
+            server = embeddedServer(Netty, port = SERVER_PORT, configure = {
+                // LLM calls + tool rounds can take 30-60s
+                responseWriteTimeoutSeconds = 120
+                requestReadTimeoutSeconds = 30
+            }) {
+                install(ContentNegotiation) {
+                    json(Json {
+                        ignoreUnknownKeys = true
+                        isLenient = true
+                        encodeDefaults = true
+                        prettyPrint = true
+                    })
+                }
+                install(CORS) {
+                    anyHost()
+                    allowHeader(io.ktor.http.HttpHeaders.ContentType)
+                }
 
-            routing {
-                post("/api/messages") {
-                    try {
-                        val payload = call.receive<JsonObject>()
+                routing {
+                    get("/ping") {
+                         call.respond(HttpStatusCode.OK, "pong")
+                    }
 
-                        val message = MessageEntity(
-                            message = payload["message"]?.jsonPrimitive?.content ?: "",
-                            hasPrefix = payload["hasPrefix"]?.jsonPrimitive?.boolean ?: false,
-                            prefixId = payload["prefixId"]?.jsonPrimitive?.content,
-                            timestamp = payload["timestamp"]?.jsonPrimitive?.long
-                                ?: System.currentTimeMillis(),
-                            deviceId = payload["deviceId"]?.jsonPrimitive?.content ?: "unknown"
-                        )
+                    post("/api/messages") {
+                        try {
+                            val payload = call.receive<JsonObject>()
 
-                        serviceScope.launch {
-                            refreshWakeLock()
-                            messageRepository.insert(message)
-                            // Also process via Orchestrator so it appears in ChatActivity history
-                            if (message.message.isNotBlank()) {
-                                val result = orchestratorEngine.processCommand(message.message)
-                                showOrchestratorNotification(result.response)
+                            val message = MessageEntity(
+                                message = payload["message"]?.jsonPrimitive?.content ?: "",
+                                hasPrefix = payload["hasPrefix"]?.jsonPrimitive?.boolean ?: false,
+                                prefixId = payload["prefixId"]?.jsonPrimitive?.content,
+                                timestamp = payload["timestamp"]?.jsonPrimitive?.long
+                                    ?: System.currentTimeMillis(),
+                                deviceId = payload["deviceId"]?.jsonPrimitive?.content ?: "unknown"
+                            )
+                            
+                            val msgLog = "Received message: ${message.message.take(50)}"
+                            Log.i(TAG, msgLog)
+                            logToFile(msgLog)
+
+                            serviceScope.launch {
+                                try {
+                                    refreshWakeLock()
+                                    messageRepository.insert(message)
+                                    // Also process via Orchestrator so it appears in ChatActivity history
+                                    if (message.message.isNotBlank()) {
+                                        logToFile("Sending to Orchestrator: ${message.message.take(20)}...")
+                                        val result = orchestratorEngine.processCommand(message.message)
+                                        logToFile("Orchestrator finished. Response len: ${result.response.length}")
+                                        showOrchestratorNotification(result.response)
+                                    }
+                                } catch (e: Exception) {
+                                    logToFile("Error inside serviceScope launch: ${e.message}")
+                                }
                             }
-                        }
 
-                        call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
-                    } catch (e: Exception) {
-                        call.respond(
-                            HttpStatusCode.BadRequest,
-                            mapOf("error" to (e.message ?: "Unknown error"))
-                        )
+                            call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+                        } catch (e: Exception) {
+                            val err = "Error handling /api/messages: ${e.message}"
+                            Log.e(TAG, "Error handling /api/messages", e)
+                            logToFile(err)
+                            call.respond(
+                                HttpStatusCode.BadRequest,
+                                mapOf("error" to (e.message ?: "Unknown error"))
+                            )
+                        }
+                    }
+                    post("/api/command") {
+                        try {
+                            refreshWakeLock()
+                            val payload = call.receive<JsonObject>()
+                            val command = payload["command"]?.jsonPrimitive?.content
+                                ?: payload["message"]?.jsonPrimitive?.content
+                                ?: ""
+
+                            Log.i(TAG, "Received command: $command")
+                            logToFile("Received command: ${command.take(20)}")
+                            
+                            if (command.isBlank()) {
+                                call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Empty command"))
+                                return@post
+                            }
+
+                            val result = orchestratorEngine.processCommand(command)
+                            showOrchestratorNotification(result.response)
+
+                            call.respond(HttpStatusCode.OK, mapOf(
+                                "response" to result.response,
+                                "tools_used" to result.toolsUsed.joinToString(","),
+                                "success" to result.success.toString(),
+                                "session_id" to result.sessionId
+                            ))
+                        } catch (e: Exception) {
+                            val err = "Error handling /api/command: ${e.message}"
+                            Log.e(TAG, "Error handling /api/command", e)
+                            logToFile(err)
+                            call.respond(
+                                HttpStatusCode.InternalServerError,
+                                mapOf("error" to (e.message ?: "Unknown error"))
+                            )
+                        }
                     }
                 }
-                post("/api/command") {
-                    try {
-                        refreshWakeLock()
-                        val payload = call.receive<JsonObject>()
-                        val command = payload["command"]?.jsonPrimitive?.content
-                            ?: payload["message"]?.jsonPrimitive?.content
-                            ?: ""
-
-                        if (command.isBlank()) {
-                            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Empty command"))
-                            return@post
-                        }
-
-                        val result = orchestratorEngine.processCommand(command)
-                        showOrchestratorNotification(result.response)
-
-                        call.respond(HttpStatusCode.OK, mapOf(
-                            "response" to result.response,
-                            "tools_used" to result.toolsUsed.joinToString(","),
-                            "success" to result.success.toString(),
-                            "session_id" to result.sessionId
-                        ))
-                    } catch (e: Exception) {
-                        call.respond(
-                            HttpStatusCode.InternalServerError,
-                            mapOf("error" to (e.message ?: "Unknown error"))
-                        )
-                    }
-                }
-            }
-        }.start()
+            }.start(wait = false)
+            Log.i(TAG, "Ktor server started successfully")
+            logToFile("Ktor server started successfully")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start Ktor server", e)
+            logToFile("Failed to start Ktor server: ${e.message}")
+        }
     }
 
     private fun showOrchestratorNotification(responseText: String) {
@@ -355,5 +397,132 @@ class WatchBridgeService : Service() {
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID + 1, notification)
+    }
+    private fun logToFile(message: String) {
+        try {
+            val file = java.io.File(filesDir, "watch_bridge_service.log")
+            file.appendText("${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date())}: $message\n")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write to log file", e)
+        }
+    }
+    private fun refreshWakeLock() {
+        wakeLock?.let { wl ->
+            if (wl.isHeld) wl.release()
+            wl.acquire(WAKELOCK_TIMEOUT_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            logToFile("Service starting...")
+            val database = AppDatabase.getDatabase(this)
+            messageRepository = MessageRepository(database.messageDao())
+
+            // Initialize async infrastructure
+            asyncTaskManager = AsyncTaskManager()
+            schedulerManager = SchedulerManager(applicationContext)
+
+            // Initialize Orchestrator
+            val memoryRepository = MemoryRepository(database.memoryDao())
+            val settingsManager = SettingsManager(this)
+            val memoryManager = MemoryManager(memoryRepository)
+            
+            val toolRegistry = ToolRegistryFactory.create(
+                asyncTaskManager = asyncTaskManager,
+                schedulerManager = schedulerManager,
+                settingsProvider = { settingsManager.getSettings() }
+            )
+
+            orchestratorEngine = OrchestratorEngine(
+                appContext = applicationContext,
+                settingsManager = settingsManager,
+                memoryManager = memoryManager,
+                toolRegistry = toolRegistry,
+                asyncTaskManager = asyncTaskManager,
+                schedulerManager = schedulerManager
+            )
+
+            createNotificationChannels()
+            startServer()
+
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchBridge::WakeLock")
+            refreshWakeLock()
+            logToFile("Service started successfully")
+        } catch (e: Throwable) {
+            logToFile("CRITICAL ERROR in onCreate: ${e.message}")
+            Log.e(TAG, "CRITICAL ERROR in onCreate", e)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.w(TAG, "onTaskRemoved — scheduling self-restart")
+        scheduleRestart()
+    }
+
+    override fun onDestroy() {
+        Log.w(TAG, "onDestroy — scheduling self-restart")
+        server?.stop(1000, 2000)
+        wakeLock?.let { if (it.isHeld) it.release() }
+        scheduleRestart()
+        super.onDestroy()
+    }
+
+    private fun scheduleRestart() {
+        try {
+            val restartIntent = Intent(this, WatchBridgeService::class.java)
+            val pendingIntent = PendingIntent.getService(
+                this, 0, restartIntent,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + RESTART_DELAY_MS,
+                pendingIntent
+            )
+            Log.i(TAG, "Restart alarm scheduled in ${RESTART_DELAY_MS}ms")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to schedule restart alarm", e)
+        }
+    }
+
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Watch Bridge Status",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "Background service for watch bridge"
+            }
+
+            val newMessageChannel = NotificationChannel(
+                NEW_MESSAGE_CHANNEL_ID,
+                "New Messages",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications for new messages from watch"
+            }
+
+            val mediaChannel = NotificationChannel(
+                MEDIA_CHANNEL_ID,
+                "Media Playback",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Controls for audio playback"
+            }
+
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            notificationManager.createNotificationChannel(channel)
+            notificationManager.createNotificationChannel(newMessageChannel)
+            notificationManager.createNotificationChannel(mediaChannel)
+        }
     }
 }

@@ -4,13 +4,16 @@ import com.watchbridge.settings.AppSettings
 import com.watchbridge.tools.impl.AddCalendarEventTool
 import com.watchbridge.tools.impl.AddShoppingItemTool
 import com.watchbridge.tools.impl.AddTodoTool
+import com.watchbridge.tools.impl.AudioWorkerTool
 import com.watchbridge.tools.impl.CalculatorTool
 import com.watchbridge.tools.impl.CompleteTodoTool
 import com.watchbridge.tools.impl.DeepResearchTool
 import com.watchbridge.tools.impl.GetDirectionsTool
 import com.watchbridge.tools.impl.GetLocationTool
 import com.watchbridge.tools.impl.GetWeatherTool
+import com.watchbridge.tools.impl.DeleteCalendarEventTool
 import com.watchbridge.tools.impl.ListCalendarEventsTool
+import com.watchbridge.tools.impl.UpdateCalendarEventTool
 import com.watchbridge.tools.impl.ListContactsTool
 import com.watchbridge.tools.impl.ListShoppingTool
 import com.watchbridge.tools.impl.ListTodosTool
@@ -47,6 +50,8 @@ object ToolRegistryFactory {
             // Calendar
             AddCalendarEventTool(),
             ListCalendarEventsTool(),
+            DeleteCalendarEventTool(),
+            UpdateCalendarEventTool(),
             // TODO
             AddTodoTool(),
             ListTodosTool(),
@@ -70,7 +75,9 @@ object ToolRegistryFactory {
             // Deep Research (fire-and-forget via AsyncTaskManager)
             DeepResearchTool(asyncTaskManager),
             // Notion Manager
-            NotionManagerTool()
+            NotionManagerTool(),
+            // Audio Worker
+            AudioWorkerTool(asyncTaskManager)
         )
 
         return ToolRegistry(allTools, settingsProvider)

@@ -24,39 +24,39 @@ class ManageSchedulerTool(
 
     override val name = "manage_scheduler"
 
-    override val description = """Zarządza cyklicznymi (powtarzalnymi) zadaniami w tle.
-Akcje:
-- "list" — pokaż wszystkie zaplanowane cykliczne zadania
-- "create" — utwórz nowe cykliczne zadanie (wymaga: worker_name, interval_minutes, description)
-- "pause" — zatrzymaj cykliczne zadanie (wymaga: schedule_id)
-- "resume" — wznów zatrzymane zadanie (wymaga: schedule_id)
-- "cancel" — anuluj cykliczne zadanie (wymaga: schedule_id)
+    override val description = """Manages recurring background tasks (workers).
+Actions:
+- "list" — list all scheduled recurring tasks
+- "create" — create a new recurring task (requires: worker_name, interval_minutes, description)
+- "pause" — pause a recurring task (requires: schedule_id)
+- "resume" — resume a paused task (requires: schedule_id)
+- "cancel" — cancel a recurring task (requires: schedule_id)
 
-Minimalna częstotliwość: co 15 minut (ograniczenie Android WorkManager)."""
+Min interval: 15 minutes (Android WorkManager limit)."""
 
     override val parametersSchema = """{
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
-                "description": "Akcja do wykonania",
+                "description": "Action to perform",
                 "enum": ["list", "create", "pause", "resume", "cancel"]
             },
             "worker_name": {
                 "type": "string",
-                "description": "Nazwa workera do zaplanowania (np. 'deep_research', 'get_weather'). Wymagane dla 'create'."
+                "description": "Worker name to schedule (e.g. 'deep_research', 'get_weather'). Required for 'create'."
             },
             "interval_minutes": {
                 "type": "integer",
-                "description": "Interwał w minutach (min. 15). Wymagane dla 'create'."
+                "description": "Interval in minutes (min 15). Required for 'create'."
             },
             "description": {
                 "type": "string",
-                "description": "Opis zadania cyklicznego. Wymagane dla 'create'."
+                "description": "Description of the recurring task. Required for 'create'."
             },
             "schedule_id": {
                 "type": "string",
-                "description": "ID istniejącego schedulera. Wymagane dla 'pause', 'resume', 'cancel'."
+                "description": "ID of the scheduler. Required for 'pause', 'resume', 'cancel'."
             }
         },
         "required": ["action"]

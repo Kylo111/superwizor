@@ -29,6 +29,8 @@ class SettingsManager(private val context: Context) {
         val NOTION_PARENT_PAGE_ID = stringPreferencesKey("notion_parent_page_id")
         val SERPER_API_KEY = stringPreferencesKey("serper_api_key")
         val FIRECRAWL_API_KEY = stringPreferencesKey("firecrawl_api_key")
+        val AZURE_TTS_API_KEY = stringPreferencesKey("azure_tts_api_key")
+        val AZURE_TTS_REGION = stringPreferencesKey("azure_tts_region")
 
         val DEEP_RESEARCH_PROVIDER = stringPreferencesKey("deep_research_provider")
 
@@ -70,6 +72,8 @@ class SettingsManager(private val context: Context) {
             notionParentPageId = prefs[Keys.NOTION_PARENT_PAGE_ID] ?: "",
             serperApiKey = prefs[Keys.SERPER_API_KEY] ?: "",
             firecrawlApiKey = prefs[Keys.FIRECRAWL_API_KEY] ?: "",
+            azureTtsApiKey = prefs[Keys.AZURE_TTS_API_KEY] ?: "",
+            azureTtsRegion = prefs[Keys.AZURE_TTS_REGION] ?: "",
 
             deepResearchProvider = prefs[Keys.DEEP_RESEARCH_PROVIDER] ?: "perplexity",
 
@@ -115,6 +119,8 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.NOTION_PARENT_PAGE_ID] = settings.notionParentPageId
             prefs[Keys.SERPER_API_KEY] = settings.serperApiKey
             prefs[Keys.FIRECRAWL_API_KEY] = settings.firecrawlApiKey
+            prefs[Keys.AZURE_TTS_API_KEY] = settings.azureTtsApiKey
+            prefs[Keys.AZURE_TTS_REGION] = settings.azureTtsRegion
 
             prefs[Keys.DEEP_RESEARCH_PROVIDER] = settings.deepResearchProvider
 

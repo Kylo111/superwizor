@@ -37,7 +37,7 @@ class ToolRegistry(
         return when (toolName) {
             "send_sms", "list_contacts" -> settings.toolSmsEnabled
             "set_alarm" -> settings.toolAlarmEnabled
-            "add_calendar_event", "list_calendar_events" -> settings.toolCalendarEnabled
+            "add_calendar_event", "list_calendar_events", "delete_calendar_event", "update_calendar_event" -> settings.toolCalendarEnabled
             "add_todo", "list_todos", "complete_todo" -> settings.toolTodoEnabled
             "add_shopping_item", "list_shopping", "mark_bought" -> settings.toolShoppingEnabled
             "search_places" -> settings.toolPlacesEnabled

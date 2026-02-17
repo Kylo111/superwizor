@@ -45,6 +45,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var editNotionParentPageId: TextInputEditText
     private lateinit var editSerperKey: TextInputEditText
     private lateinit var editFirecrawlKey: TextInputEditText
+    private lateinit var editAzureKey: TextInputEditText
+    private lateinit var editAzureRegion: TextInputEditText
 
     // Provider & Model
     private lateinit var spinnerOrchestratorProvider: Spinner
@@ -140,6 +142,8 @@ class SettingsActivity : AppCompatActivity() {
         editNotionParentPageId = findViewById(R.id.editNotionParentPageId)
         editSerperKey = findViewById(R.id.editSerperKey)
         editFirecrawlKey = findViewById(R.id.editFirecrawlKey)
+        editAzureKey = findViewById(R.id.editAzureKey)
+        editAzureRegion = findViewById(R.id.editAzureRegion)
 
         // Provider & Model
         spinnerOrchestratorProvider = findViewById(R.id.spinnerOrchestratorProvider)
@@ -359,6 +363,8 @@ class SettingsActivity : AppCompatActivity() {
         editNotionParentPageId.setText(settings.notionParentPageId)
         editSerperKey.setText(settings.serperApiKey)
         editFirecrawlKey.setText(settings.firecrawlApiKey)
+        editAzureKey.setText(settings.azureTtsApiKey)
+        editAzureRegion.setText(settings.azureTtsRegion)
 
         // Provider selection
         val orchIndex = providerNames.indexOf(settings.orchestratorProvider).coerceAtLeast(0)
@@ -470,6 +476,8 @@ class SettingsActivity : AppCompatActivity() {
             notionParentPageId = editNotionParentPageId.text.toString().trim(),
             serperApiKey = editSerperKey.text.toString().trim(),
             firecrawlApiKey = editFirecrawlKey.text.toString().trim(),
+            azureTtsApiKey = editAzureKey.text.toString().trim(),
+            azureTtsRegion = editAzureRegion.text.toString().trim(),
 
             orchestratorProvider = providerNames[spinnerOrchestratorProvider.selectedItemPosition],
             orchestratorModel = spinnerOrchestratorModel.selectedItem?.toString() ?: "gemini-2.0-flash",

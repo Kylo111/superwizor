@@ -13,18 +13,18 @@ class NotionManagerTool : Tool {
 
     override val name = "notion_manager"
 
-    override val description = """Zarządza notatkami i folderami w Notion. Pozwala na tworzenie, czytanie, edycję i usuwanie stron.
-Traktujemy strony Notion jako "foldery" jeśli zawierają inne strony.
-Główny katalog (Root) jest zdefiniowany w ustawieniach.
+    override val description = """Manages Notion notes and folders. Supports creating, reading, editing, and deleting pages.
+Notion pages are treated as "folders" if they contain other pages.
+Root directory is defined in settings.
 
-Dostępne akcje (action):
-- "list_contents": Wyświetla listę stron w danym folderze (domyślnie Root).
-- "read_note": Pobiera treść notatki. Wymaga 'page_id' lub 'title' (jeśli w Root).
-- "create_note": Tworzy nową notatkę lub folder.
-- "append_to_note": Dopuje treść na końcu notatki (np. do listy zakupów).
-- "delete_note": Archiwizuje notatkę.
+Actions:
+- "list_contents": List pages in a folder (default Root).
+- "read_note": Get note content. Requires 'page_id' or 'title' (if in Root).
+- "create_note": Create a new note or folder.
+- "append_to_note": Append text to the end of a note (e.g. shopping list).
+- "delete_note": Archive a note.
 
-WAŻNE: Do identyfikacji stron używaj 'page_id' gdy tylko jest znane. 'title' używaj tylko do wyszukiwania w bieżącym kontekście."""
+IMPORTANT: Use 'page_id' whenever available. Use 'title' only for searching in current context."""
 
     override val parametersSchema = """{
         "type": "object",
@@ -32,23 +32,23 @@ WAŻNE: Do identyfikacji stron używaj 'page_id' gdy tylko jest znane. 'title' u
             "action": {
                 "type": "string",
                 "enum": ["list_contents", "read_note", "create_note", "append_to_note", "delete_note"],
-                "description": "Operacja do wykonania."
+                "description": "Action to perform."
             },
             "parent_id": {
                 "type": "string",
-                "description": "ID strony-rodzica (folderu). Jeśli puste -> używa Roota."
+                "description": "Parent page ID (folder). If empty -> uses Root."
             },
             "page_id": {
                 "type": "string",
-                "description": "ID konkretnej strony do odczytu/edycji/usunięcia."
+                "description": "Specific page ID to read/edit/delete."
             },
             "title": {
                 "type": "string",
-                "description": "Tytuł nowej notatki lub tytuł do wyszukania istniejącej."
+                "description": "Title of new note or title to search for."
             },
             "content": {
                 "type": "string",
-                "description": "Treść notatki (Markdown) lub tekst do dopisania."
+                "description": "Note content (Markdown) or text to append."
             }
         },
         "required": ["action"]

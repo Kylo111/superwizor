@@ -11,16 +11,16 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class AddShoppingItemTool : Tool {
     override val name = "add_shopping_item"
-    override val description = "Dodaje produkt do listy zakupów."
-    override val parametersSchema = """{"type":"object","properties":{"name":{"type":"string","description":"Nazwa produktu"},"quantity":{"type":"string","description":"Ilość (np. '2 kg', '1 opakowanie')"},"category":{"type":"string","description":"Opcjonalna kategoria (np. nabiał, pieczywo, chemia)"}},"required":["name"]}"""
+    override val description = "Adds an item to the shopping list."
+    override val parametersSchema = """{"type":"object","properties":{"name":{"type":"string","description":"Item name"},"quantity":{"type":"string","description":"Quantity (e.g. '2 kg', '1 pack')"},"category":{"type":"string","description":"Category (e.g. dairy, produce, other)"}},"required":["name"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
             val args = Json.parseToJsonElement(arguments).jsonObject
             val name = args["name"]?.jsonPrimitive?.content
-                ?: return ToolResult.failure("Brak nazwy produktu")
+                ?: return ToolResult.failure("Missing name")
             val quantity = args["quantity"]?.jsonPrimitive?.content
-            val category = args["category"]?.jsonPrimitive?.content ?: "inne"
+            val category = args["category"]?.jsonPrimitive?.content ?: "other"
 
             val dao = AppDatabase.getDatabase(context.appContext).memoryDao()
             val id = dao.insertShoppingItem(ShoppingItemEntity(
@@ -30,16 +30,16 @@ class AddShoppingItemTool : Tool {
             ))
 
             val qtyStr = if (quantity != null) " ($quantity)" else ""
-            ToolResult.success("🛒 Dodano: $name$qtyStr (ID: $id)")
+            ToolResult.success("🛒 Added: $name$qtyStr (ID: $id)")
         } catch (e: Exception) {
-            ToolResult.failure("Błąd dodawania: ${e.message}")
+            ToolResult.failure("Error: ${e.message}")
         }
     }
 }
 
 class ListShoppingTool : Tool {
     override val name = "list_shopping"
-    override val description = "Wyświetla listę zakupów (niekupione produkty)."
+    override val description = "Lists active shopping list items."
     override val parametersSchema = """{"type":"object","properties":{},"required":[]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
@@ -48,7 +48,7 @@ class ListShoppingTool : Tool {
             val items = dao.getActiveShoppingItems()
 
             if (items.isEmpty()) {
-                ToolResult.success("Lista zakupów jest pusta 🛒✨")
+                ToolResult.success("Shopping list is empty 🛒✨")
             } else {
                 val grouped = items.groupBy { it.category }
                 val lines = grouped.flatMap { (cat, products) ->
@@ -57,18 +57,18 @@ class ListShoppingTool : Tool {
                         "  • ${item.name}$qty [ID: ${item.id}]"
                     }
                 }
-                ToolResult.success("Lista zakupów:\n${lines.joinToString("\n")}")
+                ToolResult.success("Shopping List:\n${lines.joinToString("\n")}")
             }
         } catch (e: Exception) {
-            ToolResult.failure("Błąd: ${e.message}")
+            ToolResult.failure("Error: ${e.message}")
         }
     }
 }
 
 class MarkBoughtTool : Tool {
     override val name = "mark_bought"
-    override val description = "Oznacza produkt jako kupiony."
-    override val parametersSchema = """{"type":"object","properties":{"id":{"type":"integer","description":"ID produktu do oznaczenia jako kupiony"}},"required":["id"]}"""
+    override val description = "Marks a shopping item as bought."
+    override val parametersSchema = """{"type":"object","properties":{"id":{"type":"integer","description":"Item ID to mark bought"}},"required":["id"]}"""
 
     override suspend fun execute(arguments: String, context: ToolContext): ToolResult {
         return try {
