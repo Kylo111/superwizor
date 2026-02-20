@@ -34,6 +34,7 @@ import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.post
 import io.ktor.server.routing.get
@@ -56,6 +57,9 @@ class WatchBridgeService : Service() {
     private lateinit var orchestratorEngine: OrchestratorEngine
     private lateinit var asyncTaskManager: AsyncTaskManager
     private lateinit var schedulerManager: SchedulerManager
+    private lateinit var toolRegistry: com.watchbridge.tools.ToolRegistry
+    private lateinit var settingsManager: SettingsManager
+    private lateinit var memoryManager: MemoryManager
     private var server: io.ktor.server.engine.ApplicationEngine? = null
     private var wakeLock: PowerManager.WakeLock? = null
 //     private var mediaPlayer: android.media.MediaPlayer? = null
@@ -257,6 +261,47 @@ class WatchBridgeService : Service() {
                          call.respond(HttpStatusCode.OK, "pong")
                     }
 
+                    post("/api/briefing/trigger") {
+                        try {
+                            val payloadJson = call.receiveText()
+                            Log.i(TAG, "Triggering Morning Briefing with payload: $payloadJson")
+                            logToFile("Triggering Morning Briefing. Payload saved to morning_report_last.json")
+                            
+                            // Save raw JSON for future testing/debugging
+                            try {
+                                val file = java.io.File(filesDir, "morning_report_last.json")
+                                file.writeText(payloadJson)
+                                logToFile("Raw payload: $payloadJson")
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Failed to save payload file", e)
+                            }
+
+                            serviceScope.launch {
+                                refreshWakeLock()
+                                showOrchestratorNotification("Poranny briefing się ładuje...")
+                                
+                                val tool = toolRegistry.getTool("morning_briefing")
+                                if (tool != null) {
+                                    val escapedPayload = payloadJson.replace("\"", "\\\"").replace("\n", "")
+                                    val args = "{\"payload_json\": \"$escapedPayload\", \"autoplay\": true}"
+                                    val context = com.watchbridge.tools.ToolContext(applicationContext, settingsManager.getSettings())
+                                    val result = tool.execute(args, context)
+                                    val outputMessage = if (result.success) result.output else result.error ?: "Unknown error"
+                                    showOrchestratorNotification(outputMessage)
+                                } else {
+                                    showOrchestratorNotification("Morning Briefing Tool not found.")
+                                    Log.e(TAG, "Morning Briefing Tool not found in registry")
+                                }
+                            }
+                            call.respond(HttpStatusCode.OK, mapOf("status" to "Briefing started"))
+                        } catch (e: Exception) {
+                            val err = "Error handling /api/briefing/trigger: ${e.message}"
+                            Log.e(TAG, err, e)
+                            logToFile(err)
+                            call.respond(HttpStatusCode.BadRequest, mapOf("error" to (e.message ?: "Unknown error")))
+                        }
+                    }
+
                     post("/api/messages") {
                         try {
                             val payload = call.receive<JsonObject>()
@@ -426,10 +471,10 @@ class WatchBridgeService : Service() {
 
             // Initialize Orchestrator
             val memoryRepository = MemoryRepository(database.memoryDao())
-            val settingsManager = SettingsManager(this)
-            val memoryManager = MemoryManager(memoryRepository)
+            settingsManager = SettingsManager(this)
+            memoryManager = MemoryManager(memoryRepository)
             
-            val toolRegistry = ToolRegistryFactory.create(
+            toolRegistry = ToolRegistryFactory.create(
                 asyncTaskManager = asyncTaskManager,
                 schedulerManager = schedulerManager,
                 settingsProvider = { settingsManager.getSettings() }

@@ -125,8 +125,17 @@ Output: MP3 file."""
         }
         
         // 2. Prepare content based on mode
-        val audioFile = File(context.appContext.filesDir, "reports/${projectName}/${System.currentTimeMillis()}_$mode.mp3")
-        audioFile.parentFile?.mkdirs()
+        val audioDir = if (File(source).exists()) {
+            File(source).parentFile ?: File(context.appContext.getExternalFilesDir(null), "reports/$projectName")
+        } else {
+            val slug = projectName.trim().replace(Regex("[^a-zA-Z0-9]"), "_").lowercase()
+            File(context.appContext.getExternalFilesDir(null), "reports/$slug")
+        }
+        audioDir?.mkdirs()
+        
+        val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val audioFile = File(audioDir, "audio_${timestamp}_$mode.mp3")
+        
         logToFile(context.appContext, "Output file: ${audioFile.absolutePath}")
         
         if (mode == "podcast") {
@@ -179,6 +188,7 @@ Output: MP3 file."""
         val prompt = """
             Jesteś lektorem radiowym. Przygotuj 3-5 minutowe podsumowanie poniższego raportu do odczytania na antenie.
             Tekst ma być płynny, zrozumiały i zawierać najważniejsze wnioski. Nie używaj nagłówków ani punktorów — tylko czysty tekst do odczytania.
+            ZAKAZANE ZNAKI: Nie używaj w ogóle cudzysłowów, nawiasów ani innych znaków specjalnych, które i tak nie są czytane przez lektora. Używaj wyłącznie czystych słów, przecinków, kropek, znaków zapytania i wykrzykników.
             Język: Polski.
             
             RAPORT:
@@ -211,46 +221,90 @@ Output: MP3 file."""
             throw e
         }
         
+        // --- PASS 1: KREATYWNY SCENARIUSZ ---
+        logToFile(context.appContext, "Podcast Pass 1: Generating creative dialogue...")
         val prompt = """
-            Jesteś producentem podcastów. Na podstawie poniższego raportu napisz scenariusz krótkiej (ok. 5 min) rozmowy dwóch osób: 
-            - Host (Marek): Prowadzący, zadaje pytania, podsumowuje.
-            - Guest (Zofia): Ekspertka, wyjaśnia szczegóły.
+            Jesteś reżyserem i scenarzystą podcastu. Zignoruj formatowanie kodu programistycznego.
+            Twoim zadaniem jest napisanie angażującej, naturalnej rozmowy pomiędzy dwiema osobami bazując na poniższym raporcie.
             
-            Rozmowa musi być po POLSKU. Styl: swobodny, radiowy, dynamiczny.
-            Skup się na najważniejszych wnioskach (abstrakt).
+            POSTACIE:
+            - Host: Prowadzący, zadaje ciekawe pytania, dopytuje.
+            - Guest: Ekspert, który wyjaśnia raport spokojnie i potocznym językiem.
             
+            ZASADY:
+            1. Pisz bardzo naturalnie. Używaj wtrąceń ("Dokładnie", "Wiesz co", "Jasne").
+            2. Wybierz 4-5 kluczowych punktów z raportu.
+            3. Zwróć WYŁĄCZNIE czysty tekst dialogu w formie:
+               Host: [tekst]
+               Guest: [tekst]
+               
             RAPORT:
             ${report.take(25000)}
-            
-            ZWRÓĆ WYŁĄCZNIE JSON w formacie:
-            {
-              "lines": [
-                {"speaker": "Host", "text": "Cześć! Dziś porozmawiamy o..."},
-                {"speaker": "Guest", "text": "Witaj Marku. Temat jest fascynujący..."}
-              ]
-            }
-            Nie dodawaj żadnych wstępów markdown (```json). Tylko czysty JSON.
         """.trimIndent()
 
-        return try {
-            val response = provider.chat(
+        val pass1Result = try {
+            val response1 = provider.chat(
                 messages = listOf(ChatMessage(role = "user", content = prompt)),
                 tools = null,
-                settings = LlmSettings(model = settings.workerModel.ifBlank { "google/gemini-2.0-flash-001" }, temperature = 0.7f)
+                settings = LlmSettings(model = settings.workerModel.ifBlank { "google/gemini-2.0-flash-001" }, temperature = 0.8f)
+            )
+            response1.content ?: ""
+        } catch (e: Exception) {
+            logToFile(context.appContext, "Podcast Pass 1 failed: ${e.message}")
+            return emptyList()
+        }
+        
+        if (pass1Result.isEmpty()) return emptyList()
+        logToFile(context.appContext, "Pass 1 raw length: ${pass1Result.length}, First 50: ${pass1Result.take(50)}")
+        
+        // --- PASS 2: FORMATOWANIE DO JSON ---
+        logToFile(context.appContext, "Podcast Pass 2: Formatting output to JSON...")
+        val formatterPrompt = """
+            YOU ARE A STRICT DATA FORMATTER. 
+            Twoim JEDYNYM ZADANIEM jest konwersja poniższego tekstu na obiekt JSON.
+            ZAKAZANE JEST generowanie JAKIEGOKOLWIEK TEKSTU przed i po obiekcie JSON.
+
+            ZASADY:
+            1. Przeanalizuj poniższy tekst i podziel go na wypowiedzi z przypisaniem na przemian do ról "Host" (prowadzący) oraz "Guest" (ekspert).
+            2. BARDZO WAŻNE: Wypowiedzi muszą występować stricte NAPRZEMIENNIE. Pierwszy akapit to "Host", drugi "Guest", trzeci "Host" i tak dalej. Nie przypisuj dwóch akapitów z rzędu tej samej osobie!
+            3. W polach "text" NIE UŻYWAJ ZNAKÓW SPECJALNYCH: Usuń z tekstu wszelkie cudzysłowy ("), gwiazdki, nawiasy, myślniki. Zostaw tylko litery, spacje, kropki i przecinki. To bardzo ważne dla syntezatora mowy.
+            4. Zamień WSZYSTKIE LICZBY na słowa, zachowując poprawność fleksyjną i kontekstową (np. zamiast 'nr 1' napisz 'numer jeden', zamiast 'w 2023 roku' napisz 'w dwa tysiące dwudziestym trzecim roku'). ŻADNYCH CYFR ARABSKICH ANI RZYMSKICH w polach text!
+            
+            SZABLON (Zwróć dokładnie taki obiekt, bezpiecznie zakodowany):
+            {
+              "lines": [
+                {
+                  "speaker": "Host",
+                  "text": "Witajcie dzisiaj mamy interesujący raport"
+                },
+                {
+                  "speaker": "Guest",
+                  "text": "Dokładnie tak porozmawiajmy o tym"
+                }
+              ]
+            }
+
+            TEKST DO SFORMATOWANIA:
+            $pass1Result
+        """.trimIndent()
+        
+        return try {
+            val response2 = provider.chat(
+                messages = listOf(ChatMessage(role = "user", content = formatterPrompt)),
+                tools = null,
+                settings = LlmSettings(model = settings.workerModel.ifBlank { "google/gemini-2.0-flash-001" }, temperature = 0.1f)
             )
             
-            val rawContent = response.content ?: "{}"
-            logToFile(context.appContext, "LLM Response (first 100 chars): ${rawContent.take(100)}")
+            val rawJsonContent = response2.content ?: "{}"
+            logToFile(context.appContext, "LLM Response Pass 2 (first 100 chars): ${rawJsonContent.take(100)}")
             
-            // Robust JSON extraction
-            val jsonContent = rawContent.substringAfter("{").substringBeforeLast("}")
+            val jsonContent = rawJsonContent.substringAfter("{").substringBeforeLast("}")
             val cleanJson = "{$jsonContent}"
             
             val scriptResult = json.decodeFromString<ScriptContainer>(cleanJson)
             scriptResult.lines
         } catch (e: Exception) {
-            logToFile(context.appContext, "Podcast script generation failed: ${e.message}")
-            // Return empty list to trigger fallback
+            logToFile(context.appContext, "Podcast Pass 2 failed: ${e.message}")
             emptyList()
         }
     }

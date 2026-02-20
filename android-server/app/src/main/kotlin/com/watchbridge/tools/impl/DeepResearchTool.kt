@@ -557,19 +557,21 @@ ${groundingSources.joinToString("\n") { "- $it" }}
         markdown: String,
         projectName: String = "ogolne"
     ): String {
-        val projectSlug = projectName.take(40)
-            .replace(Regex("[^a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ0-9 ]"), "")
-            .replace(" ", "_")
+        // Normalize project name to be a safe folder name (slug)
+        val projectSlug = projectName.trim().take(50)
+            .replace(Regex("[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ _-]"), "")
+            .replace(Regex("\\s+"), "_")
             .lowercase(Locale.US)
             .ifBlank { "ogolne" }
 
-        val projectDir = File(context.appContext.filesDir, "reports/$projectSlug")
+        // Use 'reports' folder to group everything
+        val projectDir = File(context.appContext.getExternalFilesDir(null), "reports/$projectSlug")
         projectDir.mkdirs()
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val sanitizedTitle = prompt.take(40)
-            .replace(Regex("[^a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ0-9 ]"), "")
-            .replace(" ", "_")
+            .replace(Regex("[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ _-]"), "")
+            .replace(Regex("\\s+"), "_")
             .lowercase(Locale.US)
         val fileName = "report_${timestamp}_$sanitizedTitle.md"
 

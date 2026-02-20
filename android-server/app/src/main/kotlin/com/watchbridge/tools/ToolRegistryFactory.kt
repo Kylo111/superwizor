@@ -19,11 +19,15 @@ import com.watchbridge.tools.impl.ListShoppingTool
 import com.watchbridge.tools.impl.ListTodosTool
 import com.watchbridge.tools.impl.ManageSchedulerTool
 import com.watchbridge.tools.impl.MarkBoughtTool
+import com.watchbridge.tools.impl.MorningBriefingWorkerTool
 import com.watchbridge.tools.impl.NavigateToTool
+import com.watchbridge.tools.impl.NoteTool
 import com.watchbridge.tools.impl.NotionManagerTool
 import com.watchbridge.tools.impl.SearchPlacesTool
 import com.watchbridge.tools.impl.SendSmsTool
 import com.watchbridge.tools.impl.SetAlarmTool
+import com.watchbridge.tools.impl.StandaloneCalendarAndToDoTool
+import com.watchbridge.tools.impl.StandaloneRssWorkerTool
 import com.watchbridge.tools.impl.WorkerQueueTool
 import com.watchbridge.workers.AsyncTaskManager
 import com.watchbridge.workers.SchedulerManager
@@ -76,8 +80,15 @@ object ToolRegistryFactory {
             DeepResearchTool(asyncTaskManager),
             // Notion Manager
             NotionManagerTool(),
+            NoteTool(),
             // Audio Worker
-            AudioWorkerTool(asyncTaskManager)
+            AudioWorkerTool(asyncTaskManager),
+            // Morning Briefing
+            MorningBriefingWorkerTool(
+                asyncTaskManager,
+                StandaloneRssWorkerTool(),
+                StandaloneCalendarAndToDoTool()
+            )
         )
 
         return ToolRegistry(allTools, settingsProvider)

@@ -181,73 +181,87 @@ class ReportsActivity : AppCompatActivity() {
     }
 
     private fun loadReportItems(): List<ReportListItem> {
-        val reportsDir = File(filesDir, "reports")
-        if (!reportsDir.exists()) return emptyList()
-
         val items = mutableListOf<ReportListItem>()
+        
+        // 1. New Location: External Storage (reports/...)
+        val externalReportsDir = File(getExternalFilesDir(null), "reports")
+        if (externalReportsDir.exists()) {
+            scanDirectoryRecursively(externalReportsDir, items, sourceLabel = "")
+        }
 
-        // List project directories
-        val projectDirs = reportsDir.listFiles { f -> f.isDirectory }
+        // 2. Legacy Location: Internal Storage (files/reports/...)
+        val internalReportsDir = File(filesDir, "reports")
+        if (internalReportsDir.exists()) {
+            scanDirectoryRecursively(internalReportsDir, items, sourceLabel = " (Internal)")
+        }
+        
+        return items
+    }
+
+    private fun scanDirectoryRecursively(rootDir: File, items: MutableList<ReportListItem>, sourceLabel: String) {
+        val projectDirs = rootDir.listFiles { f -> f.isDirectory }
             ?.sortedByDescending { it.lastModified() }
-            ?: return emptyList()
+            ?: return
 
         for (dir in projectDirs) {
             val reports = dir.listFiles { f -> 
-                f.isFile && (f.extension == "md" || f.extension == "mp3") 
+                f.isFile && (f.extension == "md" || f.extension == "txt" || f.extension == "mp3") 
             }?.sortedByDescending { it.lastModified() } ?: continue
             
             if (reports.isEmpty()) continue
 
             val projectName = dir.name.replace("_", " ")
-                .replaceFirstChar { it.uppercase() }
-            items.add(ReportListItem.ProjectHeader(
-                name = projectName,
-                count = reports.size,
-                dirPath = dir.absolutePath
-            ))
+                .replaceFirstChar { char -> char.uppercase() } + sourceLabel
+            
+            // Check if we already have this project from another source to avoid confusing duplicates?
+            // For now, let's allow duplicates but label them differently or merge.
+            // If we merge, we need to append files to existing ProjectHeader.
+            // Let's merging logic:
+            
+            val existingHeaderIndex = items.indexOfFirst { 
+                it is ReportListItem.ProjectHeader && it.name == projectName 
+            }
+            
+            if (existingHeaderIndex != -1) {
+                // Merge into existing project
+                val header = items[existingHeaderIndex] as ReportListItem.ProjectHeader
+                // Insert new reports after the existing ones for this project
+                // This is getting complicated with flat list index.
+                // Simpler approach: Just add as separate section with labeled name.
+                items.add(ReportListItem.ProjectHeader(
+                    name = projectName,
+                    count = reports.size,
+                    dirPath = dir.absolutePath,
+                    expanded = dir.name == "Notatki"
+                ))
+            } else {
+                items.add(ReportListItem.ProjectHeader(
+                    name = projectName,
+                    count = reports.size,
+                    dirPath = dir.absolutePath,
+                    expanded = dir.name == "Notatki"
+                ))
+            }
+
             for (report in reports) {
+                val isAudio = report.extension == "mp3"
                 val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                     .format(Date(report.lastModified()))
                 val sizeKb = report.length() / 1024
+                
                 items.add(ReportListItem.ReportFile(
                     title = report.nameWithoutExtension
                         .replace("_", " ")
-                        .replaceFirstChar { it.uppercase() },
+                        .replaceFirstChar { char -> char.uppercase() },
                     meta = "$dateStr  •  ${sizeKb}KB",
                     filePath = report.absolutePath,
-                    isAudio = report.extension == "mp3"
+                    isAudio = isAudio
                 ))
             }
         }
-
-        // Also pick up any orphan files directly in reports/ (legacy)
-        val orphanFiles = reportsDir.listFiles { f -> 
-            f.isFile && (f.extension == "md" || f.extension == "mp3") 
-        }?.sortedByDescending { it.lastModified() }
-        
-        if (orphanFiles != null && orphanFiles.isNotEmpty()) {
-            items.add(0, ReportListItem.ProjectHeader(
-                name = "Bez projektu",
-                count = orphanFiles.size,
-                dirPath = reportsDir.absolutePath
-            ))
-            for (report in orphanFiles) {
-                val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                    .format(Date(report.lastModified()))
-                val sizeKb = report.length() / 1024
-                items.add(1 + orphanFiles.indexOf(report), ReportListItem.ReportFile(
-                    title = report.nameWithoutExtension
-                        .replace("_", " ")
-                        .replaceFirstChar { it.uppercase() },
-                    meta = "$dateStr  •  ${sizeKb}KB",
-                    filePath = report.absolutePath,
-                    isAudio = report.extension == "mp3"
-                ))
-            }
-        }
-
-        return items
     }
+
+
 }
 
 // ── Data models ──
