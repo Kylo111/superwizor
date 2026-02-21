@@ -1,0 +1,1 @@
+{"api_key": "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", "azure_tts_key": "9fzigi048NH65LWU2xitQ32DMN653YBTwJpj5eqYw362kIYiO2I4JQQJ99CAAC5RqLJXJ3w3AAAYACOGj5Lm", "azure_tts_region": "westeurope", "model": "qwen/qwen3.5-397b-a17b", "max_tokens": 8192, "reasoning_effort": "none"}

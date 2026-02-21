@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -106,7 +107,14 @@ class WatchBridgeService : Service() {
             ACTION_STOP_AUDIO -> stopAudio()
         }
 
-        updateForegroundNotification()
+        try {
+            updateForegroundNotification()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update foreground notification — FGS limit likely exhausted", e)
+            logToFile("FGS startForeground failed: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -231,7 +239,15 @@ class WatchBridgeService : Service() {
                 .build()
         }
 
-        startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val type = if (currentAudioPath != null)
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            else
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            startForeground(NOTIFICATION_ID, notification, type)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun startServer() {
@@ -500,6 +516,12 @@ class WatchBridgeService : Service() {
             logToFile("CRITICAL ERROR in onCreate: ${e.message}")
             Log.e(TAG, "CRITICAL ERROR in onCreate", e)
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "FGS timeout received for type=$fgsType, startId=$startId — stopping self")
+        logToFile("FGS timeout — stopping self gracefully")
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

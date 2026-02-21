@@ -1,0 +1,109 @@
+[
+    {
+        "name": "Add Simple Note",
+        "input": "Zapisz notatkę: kupić mleko i chleb",
+        "expected_tool": "note_tool",
+        "expected_args_contains": {
+            "content": "kupić mleko i chleb"
+        }
+    },
+    {
+        "name": "Deep Research Request",
+        "input": "Zrób głęboki research na temat najnowszych rowerów elektrycznych do 10000 zł",
+        "expected_tool": "deep_research",
+        "expected_args_contains": {
+            "research_prompt": "rowery elektryczne"
+        }
+    },
+    {
+        "name": "Deep Research (Explicit Project)",
+        "input": "Research: Historia Rzymu. Projekt: Starożytność",
+        "expected_tool": "deep_research",
+        "expected_args_contains": {
+            "research_prompt": "Historia Rzymu",
+            "project_name": "Starożytność"
+        }
+    },
+    {
+        "name": "Shopping List - Add Item",
+        "input": "Dodaj pomidory do listy zakupów",
+        "expected_tool": "add_shopping_item",
+        "expected_args_contains": {
+            "name": "pomidory"
+        }
+    },
+    {
+        "name": "Calendar - Add Event",
+        "input": "Dodaj spotkanie z Markiem jutro o 14:00",
+        "expected_tool": "add_calendar_event",
+        "expected_args_contains": {
+            "title": "Spotkanie z Markiem"
+        }
+    },
+    {
+        "name": "Navigation (Generic)",
+        "input": "Nawiguj do domu",
+        "expected_tool": "navigate_to",
+        "expected_args_contains": {
+            "destination": "dom",
+            "mode": "driving"
+        }
+    },
+    {
+        "name": "Get Weather",
+        "input": "Jaka jest pogoda w Warszawie?",
+        "expected_tool": "get_weather",
+        "expected_args_contains": {
+            "city": "Warszawa"
+        }
+    },
+    {
+        "name": "Audio - Podcast",
+        "input": "Nagraj podcast o tym raporcie",
+        "expected_tool": "generate_audio",
+        "expected_args_contains": {
+            "mode": "podcast"
+        }
+    },
+    {
+        "name": "Audio - Narrator",
+        "input": "Przeczytaj mi to (narrator)",
+        "expected_tool": "generate_audio",
+        "expected_args_contains": {
+            "mode": "narrator"
+        }
+    },
+    {
+        "name": "Task Status",
+        "input": "Sprawdź status zadania 123",
+        "expected_tool": "list_worker_queue",
+        "expected_args_contains": {
+            "task_id": "123"
+        }
+    },
+    {
+        "name": "Manage Scheduler",
+        "input": "Pokaż zaplanowane zadania",
+        "expected_tool": "manage_scheduler",
+        "expected_args_contains": {
+            "action": "list"
+        }
+    },
+    {
+        "name": "Send SMS",
+        "input": "Wyślij SMS do Ania: Będę za 5 minut",
+        "expected_tool": "send_sms",
+        "expected_args_contains": {
+            "contact_name": "Ania",
+            "message": "Będę za 5 minut"
+        }
+    },
+    {
+        "name": "Calculate Math",
+        "input": "Policz ile to jest 25 razy 4 plus 10",
+        "expected_tool": "calculate",
+        "expected_args_contains": {
+            "expression": "25 * 4 + 10"
+        }
+    }
+]

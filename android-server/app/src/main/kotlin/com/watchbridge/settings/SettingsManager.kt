@@ -39,6 +39,23 @@ class SettingsManager(private val context: Context) {
         val WORKER_PROVIDER = stringPreferencesKey("worker_provider")
         val WORKER_MODEL = stringPreferencesKey("worker_model")
 
+        // ── Orchestrator LLM Parameters ──
+        val ORCH_TEMPERATURE = floatPreferencesKey("orch_temperature")
+        val ORCH_MAX_OUTPUT_TOKENS = intPreferencesKey("orch_max_output_tokens")
+        val ORCH_TOP_P = floatPreferencesKey("orch_top_p")
+        val ORCH_TOP_K = intPreferencesKey("orch_top_k")
+        val ORCH_THINKING_BUDGET = intPreferencesKey("orch_thinking_budget")
+        val ORCH_REASONING_EFFORT = stringPreferencesKey("orch_reasoning_effort")
+
+        // ── Worker LLM Parameters ──
+        val WORKER_TEMPERATURE = floatPreferencesKey("worker_temperature")
+        val WORKER_MAX_OUTPUT_TOKENS = intPreferencesKey("worker_max_output_tokens")
+        val WORKER_TOP_P = floatPreferencesKey("worker_top_p")
+        val WORKER_TOP_K = intPreferencesKey("worker_top_k")
+        val WORKER_THINKING_BUDGET = intPreferencesKey("worker_thinking_budget")
+        val WORKER_REASONING_EFFORT = stringPreferencesKey("worker_reasoning_effort")
+
+        // ── Legacy keys (read-only for migration) ──
         val TEMPERATURE = floatPreferencesKey("temperature")
         val MAX_OUTPUT_TOKENS = intPreferencesKey("max_output_tokens")
         val TOP_P = floatPreferencesKey("top_p")
@@ -61,6 +78,12 @@ class SettingsManager(private val context: Context) {
 
     // ──────────── Observe settings as Flow ────────────
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        // Legacy migration: if old keys exist and new don't, use old values
+        val legacyTemp = prefs[Keys.TEMPERATURE] ?: 0.3f
+        val legacyMaxTokens = prefs[Keys.MAX_OUTPUT_TOKENS] ?: 4096
+        val legacyTopP = prefs[Keys.TOP_P] ?: 0.95f
+        val legacyTopK = prefs[Keys.TOP_K] ?: 40
+
         AppSettings(
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             openRouterApiKey = prefs[Keys.OPENROUTER_API_KEY] ?: "",
@@ -82,10 +105,21 @@ class SettingsManager(private val context: Context) {
             workerProvider = prefs[Keys.WORKER_PROVIDER] ?: "gemini",
             workerModel = prefs[Keys.WORKER_MODEL] ?: "gemini-2.0-flash",
 
-            temperature = prefs[Keys.TEMPERATURE] ?: 0.3f,
-            maxOutputTokens = prefs[Keys.MAX_OUTPUT_TOKENS] ?: 4096,
-            topP = prefs[Keys.TOP_P] ?: 0.95f,
-            topK = prefs[Keys.TOP_K] ?: 40,
+            // Orchestrator params (fall back to legacy if not set yet)
+            orchTemperature = prefs[Keys.ORCH_TEMPERATURE] ?: legacyTemp,
+            orchMaxOutputTokens = prefs[Keys.ORCH_MAX_OUTPUT_TOKENS] ?: legacyMaxTokens,
+            orchTopP = prefs[Keys.ORCH_TOP_P] ?: legacyTopP,
+            orchTopK = prefs[Keys.ORCH_TOP_K] ?: legacyTopK,
+            orchThinkingBudget = prefs[Keys.ORCH_THINKING_BUDGET] ?: -1,
+            orchReasoningEffort = prefs[Keys.ORCH_REASONING_EFFORT] ?: "none",
+
+            // Worker params (fall back to legacy if not set yet)
+            workerTemperature = prefs[Keys.WORKER_TEMPERATURE] ?: 0.5f,
+            workerMaxOutputTokens = prefs[Keys.WORKER_MAX_OUTPUT_TOKENS] ?: legacyMaxTokens,
+            workerTopP = prefs[Keys.WORKER_TOP_P] ?: legacyTopP,
+            workerTopK = prefs[Keys.WORKER_TOP_K] ?: legacyTopK,
+            workerThinkingBudget = prefs[Keys.WORKER_THINKING_BUDGET] ?: -1,
+            workerReasoningEffort = prefs[Keys.WORKER_REASONING_EFFORT] ?: "none",
 
             toolSmsEnabled = prefs[Keys.TOOL_SMS] ?: false,
             toolAlarmEnabled = prefs[Keys.TOOL_ALARM] ?: false,
@@ -129,10 +163,21 @@ class SettingsManager(private val context: Context) {
             prefs[Keys.WORKER_PROVIDER] = settings.workerProvider
             prefs[Keys.WORKER_MODEL] = settings.workerModel
 
-            prefs[Keys.TEMPERATURE] = settings.temperature
-            prefs[Keys.MAX_OUTPUT_TOKENS] = settings.maxOutputTokens
-            prefs[Keys.TOP_P] = settings.topP
-            prefs[Keys.TOP_K] = settings.topK
+            // Orchestrator LLM params
+            prefs[Keys.ORCH_TEMPERATURE] = settings.orchTemperature
+            prefs[Keys.ORCH_MAX_OUTPUT_TOKENS] = settings.orchMaxOutputTokens
+            prefs[Keys.ORCH_TOP_P] = settings.orchTopP
+            prefs[Keys.ORCH_TOP_K] = settings.orchTopK
+            prefs[Keys.ORCH_THINKING_BUDGET] = settings.orchThinkingBudget
+            prefs[Keys.ORCH_REASONING_EFFORT] = settings.orchReasoningEffort
+
+            // Worker LLM params
+            prefs[Keys.WORKER_TEMPERATURE] = settings.workerTemperature
+            prefs[Keys.WORKER_MAX_OUTPUT_TOKENS] = settings.workerMaxOutputTokens
+            prefs[Keys.WORKER_TOP_P] = settings.workerTopP
+            prefs[Keys.WORKER_TOP_K] = settings.workerTopK
+            prefs[Keys.WORKER_THINKING_BUDGET] = settings.workerThinkingBudget
+            prefs[Keys.WORKER_REASONING_EFFORT] = settings.workerReasoningEffort
 
             prefs[Keys.TOOL_SMS] = settings.toolSmsEnabled
             prefs[Keys.TOOL_ALARM] = settings.toolAlarmEnabled

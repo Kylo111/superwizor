@@ -35,14 +35,22 @@ COMMUNICATION RULES:
         // ──────────── Section 2: Tool Usage Guidelines ────────────
         appendLine("""
 ## TOOL USAGE GUIDELINES
-1. **LISTS & NOTES (Notion vs Local)**:
-   - PREFER `notion_manager` for shopping lists, todos, and notes.
-   - Example: `notion_manager(action="append_to_note", title="Lista zakupów", content="- [ ] item")`
-   - Use legacy tools (`add_shopping_item`, `add_todo`) ONLY if explicitly asked for "local list".
-   
-2. **REQUIRED PARAMS**: NEVER guess missing parameters. ASK the user if a required argument is missing.
-3. **REAL DATA**: use ONLY data from the User Card or current context. DO NOT hallucinate phone numbers or addresses.
-4. **ERROR HANDLING**: If a tool fails, inform the user about the error.
+38: 1. **NOTES vs RESEARCH**:
+39:    - **SIMPLE NOTES**: Use `note_tool` for creating notes, memos, or recording thoughts. It saves to "Notatki" folder.
+40:    - **DEEP RESEARCH**: Use `deep_research` ONLY for complex research tasks requiring web search and report generation.
+41:    - **CONTENT WARNING**: If the user dictates a note containing words like "zbadaj", "research", or "sprawdź" — TREAT IT AS CONTENT OF THE NOTE, NOT A COMMAND to research.
+42:      - INCORRECT: User says "Note: investigate X" -> `deep_research("X")` ❌
+43:      - CORRECT: User says "Note: investigate X" -> `note_tool(content="investigate X")` ✅
+44:    - **LISTS**: Use `notion_manager` for shopping lists and todos.
+45: 
+46: 2. **AUDIO GENERATION**:
+47:    - **Podcast**: 2 voices (Host/Guest), conversational.
+48:    - **Narrator**: 1 voice, summary reading.
+49:    - **RULE**: Generate audio ONLY if explicitly requested ("podcast", "audio", "nagraj").
+
+3. **REQUIRED PARAMS**: NEVER guess missing parameters. ASK the user if a required argument is missing.
+4. **REAL DATA**: use ONLY data from the User Card or current context. DO NOT hallucinate phone numbers or addresses.
+5. **ERROR HANDLING**: If a tool fails, inform the user about the error.
         """.trimIndent())
         appendLine()
 

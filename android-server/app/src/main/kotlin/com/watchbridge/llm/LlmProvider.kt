@@ -54,7 +54,9 @@ data class LlmSettings(
     val maxOutputTokens: Int = 4096,
     val topP: Float = 0.95f,
     val topK: Int = 40,
-    val model: String = "gemini-2.0-flash"
+    val model: String = "gemini-2.0-flash",
+    val reasoningEffort: String? = null,    // OpenRouter: "low"/"medium"/"high"
+    val thinkingBudget: Int? = null          // Gemini 2.5+: -1=dynamic, 0=off, 128-32768
 )
 
 @Serializable

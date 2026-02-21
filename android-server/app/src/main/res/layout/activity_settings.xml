@@ -194,94 +194,41 @@
                 android:background="?android:attr/listDivider"
                 android:layout_marginBottom="16dp" />
 
-            <!-- ═══════════ Orchestrator Provider ═══════════ -->
+            <!-- ═══════════ AI Configuration (Submenus) ═══════════ -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Orchestrator"
+                android:text="AI Configuration"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:textColor="?attr/colorPrimary"
                 android:layout_marginBottom="8dp" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Provider"
-                android:textSize="14sp"
-                android:layout_marginBottom="4dp" />
-            <Spinner
-                android:id="@+id/spinnerOrchestratorProvider"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOrchestratorSettings"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:text="Orchestrator Settings  ›"
+                android:textAlignment="textStart"
                 android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Model"
-                android:textSize="14sp"
-                android:layout_marginBottom="4dp" />
-            <Spinner
-                android:id="@+id/spinnerOrchestratorModel"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="4dp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRefreshOrchestratorModels"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Refresh Models"
-                android:layout_marginBottom="16dp" />
-
-            <View
+                android:id="@+id/btnWorkerSettings"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="?android:attr/listDivider"
-                android:layout_marginBottom="16dp" />
-
-            <!-- ═══════════ Worker Provider ═══════════ -->
-            <TextView
-                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Workers"
-                android:textSize="18sp"
-                android:textStyle="bold"
-                android:textColor="?attr/colorPrimary"
+                android:text="Worker Settings  ›"
+                android:textAlignment="textStart"
                 android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Provider"
-                android:textSize="14sp"
-                android:layout_marginBottom="4dp" />
-            <Spinner
-                android:id="@+id/spinnerWorkerProvider"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Model"
-                android:textSize="14sp"
-                android:layout_marginBottom="4dp" />
-            <Spinner
-                android:id="@+id/spinnerWorkerModel"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="4dp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnRefreshWorkerModels"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
+                android:id="@+id/btnMemoryInspector"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Refresh Models"
+                android:text="🧠 Memory Inspector  ›"
+                android:textAlignment="textStart"
                 android:layout_marginBottom="16dp" />
 
             <View
@@ -310,134 +257,6 @@
                 android:id="@+id/spinnerDeepResearchProvider"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginBottom="16dp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="?android:attr/listDivider"
-                android:layout_marginBottom="16dp" />
-
-            <!-- ═══════════ LLM Parameters ═══════════ -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="LLM Parameters"
-                android:textSize="18sp"
-                android:textStyle="bold"
-                android:textColor="?attr/colorPrimary"
-                android:layout_marginBottom="8dp" />
-
-            <!-- Temperature -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="4dp">
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Temperature" />
-                <TextView
-                    android:id="@+id/labelTemperature"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0.3"
-                    android:textStyle="bold" />
-            </LinearLayout>
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderTemperature"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:valueFrom="0.0"
-                android:valueTo="2.0"
-                android:stepSize="0.1"
-                android:layout_marginBottom="8dp" />
-
-            <!-- Max Output Tokens -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="4dp">
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Max Output Tokens" />
-                <TextView
-                    android:id="@+id/labelMaxTokens"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="4096"
-                    android:textStyle="bold" />
-            </LinearLayout>
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderMaxTokens"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:valueFrom="256"
-                android:valueTo="8192"
-                android:stepSize="256"
-                android:layout_marginBottom="8dp" />
-
-            <!-- Top P -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="4dp">
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Top P" />
-                <TextView
-                    android:id="@+id/labelTopP"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0.95"
-                    android:textStyle="bold" />
-            </LinearLayout>
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderTopP"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:valueFrom="0.0"
-                android:valueTo="1.0"
-                android:stepSize="0.05"
-                android:layout_marginBottom="8dp" />
-
-            <!-- Top K -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="4dp">
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Top K" />
-                <TextView
-                    android:id="@+id/labelTopK"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="40"
-                    android:textStyle="bold" />
-            </LinearLayout>
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderTopK"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:valueFrom="1"
-                android:valueTo="100"
-                android:stepSize="1"
                 android:layout_marginBottom="16dp" />
 
             <View

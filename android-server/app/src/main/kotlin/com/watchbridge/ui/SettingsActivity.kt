@@ -13,7 +13,6 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -21,11 +20,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.watchbridge.R
-import com.watchbridge.llm.LlmProviderFactory
 import com.watchbridge.settings.AppSettings
 import com.watchbridge.settings.SettingsManager
 import kotlinx.coroutines.launch
@@ -48,22 +45,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var editAzureKey: TextInputEditText
     private lateinit var editAzureRegion: TextInputEditText
 
-    // Provider & Model
-    private lateinit var spinnerOrchestratorProvider: Spinner
-    private lateinit var spinnerOrchestratorModel: Spinner
-    private lateinit var spinnerWorkerProvider: Spinner
-    private lateinit var spinnerWorkerModel: Spinner
+    // Deep Research Provider
     private lateinit var spinnerDeepResearchProvider: Spinner
-
-    // LLM Params
-    private lateinit var sliderTemperature: Slider
-    private lateinit var sliderMaxTokens: Slider
-    private lateinit var sliderTopP: Slider
-    private lateinit var sliderTopK: Slider
-    private lateinit var labelTemperature: TextView
-    private lateinit var labelMaxTokens: TextView
-    private lateinit var labelTopP: TextView
-    private lateinit var labelTopK: TextView
 
     // Tool Toggles
     private lateinit var switchSms: SwitchMaterial
@@ -80,17 +63,15 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var switchDeepResearch: SwitchMaterial
 
     // Buttons
-    private lateinit var btnRefreshOrchestratorModels: MaterialButton
-    private lateinit var btnRefreshWorkerModels: MaterialButton
+    private lateinit var btnOrchestratorSettings: MaterialButton
+    private lateinit var btnWorkerSettings: MaterialButton
+    private lateinit var btnMemoryInspector: MaterialButton
     private lateinit var btnSave: MaterialButton
     private lateinit var btnBatteryOptimization: MaterialButton
     private lateinit var btnOverlayPermission: MaterialButton
     private lateinit var btnBackgroundLocation: MaterialButton
     private lateinit var btnExportSettings: MaterialButton
     private lateinit var btnImportSettings: MaterialButton
-
-    private val providerNames = arrayOf("gemini", "openrouter")
-    private val providerDisplayNames = arrayOf("Google Gemini", "OpenRouter")
 
     private val deepResearchProviderNames = arrayOf("perplexity", "jina")
     private val deepResearchProviderDisplayNames = arrayOf("Perplexity Sonar", "Jina DeepSearch")
@@ -99,7 +80,6 @@ class SettingsActivity : AppCompatActivity() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        // Handle logic if needed, simplify by letting user re-toggle
         val granted = permissions.entries.all { it.value }
         if (granted) {
             Toast.makeText(this, "Uprawnienia przyznane. Włącz usługę ponownie.", Toast.LENGTH_SHORT).show()
@@ -124,10 +104,9 @@ class SettingsActivity : AppCompatActivity() {
 
         initViews()
         setupToolbar()
-        setupSliderListeners()
-        setupProviderSpinners()
+        setupDeepResearchSpinner()
         setupButtons()
-        setupToolToggles() // New method for permissions
+        setupToolToggles()
         loadSettings()
     }
 
@@ -145,22 +124,8 @@ class SettingsActivity : AppCompatActivity() {
         editAzureKey = findViewById(R.id.editAzureKey)
         editAzureRegion = findViewById(R.id.editAzureRegion)
 
-        // Provider & Model
-        spinnerOrchestratorProvider = findViewById(R.id.spinnerOrchestratorProvider)
-        spinnerOrchestratorModel = findViewById(R.id.spinnerOrchestratorModel)
-        spinnerWorkerProvider = findViewById(R.id.spinnerWorkerProvider)
-        spinnerWorkerModel = findViewById(R.id.spinnerWorkerModel)
+        // Deep Research
         spinnerDeepResearchProvider = findViewById(R.id.spinnerDeepResearchProvider)
-
-        // LLM Params
-        sliderTemperature = findViewById(R.id.sliderTemperature)
-        sliderMaxTokens = findViewById(R.id.sliderMaxTokens)
-        sliderTopP = findViewById(R.id.sliderTopP)
-        sliderTopK = findViewById(R.id.sliderTopK)
-        labelTemperature = findViewById(R.id.labelTemperature)
-        labelMaxTokens = findViewById(R.id.labelMaxTokens)
-        labelTopP = findViewById(R.id.labelTopP)
-        labelTopK = findViewById(R.id.labelTopK)
 
         // Tool Toggles
         switchSms = findViewById(R.id.switchSms)
@@ -177,8 +142,9 @@ class SettingsActivity : AppCompatActivity() {
         switchDeepResearch = findViewById(R.id.switchDeepResearch)
 
         // Buttons
-        btnRefreshOrchestratorModels = findViewById(R.id.btnRefreshOrchestratorModels)
-        btnRefreshWorkerModels = findViewById(R.id.btnRefreshWorkerModels)
+        btnOrchestratorSettings = findViewById(R.id.btnOrchestratorSettings)
+        btnWorkerSettings = findViewById(R.id.btnWorkerSettings)
+        btnMemoryInspector = findViewById(R.id.btnMemoryInspector)
         btnSave = findViewById(R.id.btnSave)
         btnBatteryOptimization = findViewById(R.id.btnBatteryOptimization)
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
@@ -192,61 +158,28 @@ class SettingsActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
     }
 
-    private fun setupSliderListeners() {
-        sliderTemperature.addOnChangeListener { _, value, _ ->
-            labelTemperature.text = String.format("%.1f", value)
-        }
-        sliderMaxTokens.addOnChangeListener { _, value, _ ->
-            labelMaxTokens.text = value.toInt().toString()
-        }
-        sliderTopP.addOnChangeListener { _, value, _ ->
-            labelTopP.text = String.format("%.2f", value)
-        }
-        sliderTopK.addOnChangeListener { _, value, _ ->
-            labelTopK.text = value.toInt().toString()
-        }
-    }
-
-    private fun setupProviderSpinners() {
-        val providerAdapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            providerDisplayNames
-        ).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-
-        spinnerOrchestratorProvider.adapter = providerAdapter
-        spinnerWorkerProvider.adapter = providerAdapter
-
-        spinnerOrchestratorProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {}
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        spinnerWorkerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {}
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        // Deep Research Provider spinner
-        val deepResearchAdapter = ArrayAdapter(
+    private fun setupDeepResearchSpinner() {
+        val adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_item,
             deepResearchProviderDisplayNames
         ).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        spinnerDeepResearchProvider.adapter = deepResearchAdapter
+        spinnerDeepResearchProvider.adapter = adapter
     }
 
     private fun setupButtons() {
-        btnRefreshOrchestratorModels.setOnClickListener {
-            refreshModels("orchestrator")
+        btnOrchestratorSettings.setOnClickListener {
+            startActivity(Intent(this, OrchestratorSettingsActivity::class.java))
         }
 
-        btnRefreshWorkerModels.setOnClickListener {
-            refreshModels("worker")
+        btnWorkerSettings.setOnClickListener {
+            startActivity(Intent(this, WorkerSettingsActivity::class.java))
+        }
+
+        btnMemoryInspector.setOnClickListener {
+            startActivity(Intent(this, MemoryInspectorActivity::class.java))
         }
 
         btnSave.setOnClickListener {
@@ -317,17 +250,14 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Navigation - wymaga dodatkowo uprawnienia SYSTEM_ALERT_WINDOW (dla Android 10+)
+        // Navigation
         switchNavigation.setOnCheckedChangeListener { buttonView, isChecked ->
             if (isChecked) {
-                // Sprawdź lokalizację
                 if (!hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION)) {
                     buttonView.isChecked = false
                     requestPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     return@setOnCheckedChangeListener
                 }
-                
-                // Sprawdź uprawnienie do nakładek (wymagane dla nawigacji z tła na Android 10+)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     if (!Settings.canDrawOverlays(this)) {
                         buttonView.isChecked = false
@@ -366,29 +296,9 @@ class SettingsActivity : AppCompatActivity() {
         editAzureKey.setText(settings.azureTtsApiKey)
         editAzureRegion.setText(settings.azureTtsRegion)
 
-        // Provider selection
-        val orchIndex = providerNames.indexOf(settings.orchestratorProvider).coerceAtLeast(0)
-        spinnerOrchestratorProvider.setSelection(orchIndex)
-        val workerIndex = providerNames.indexOf(settings.workerProvider).coerceAtLeast(0)
-        spinnerWorkerProvider.setSelection(workerIndex)
-
         // Deep Research provider selection
         val drIndex = deepResearchProviderNames.indexOf(settings.deepResearchProvider).coerceAtLeast(0)
         spinnerDeepResearchProvider.setSelection(drIndex)
-
-        // Set model spinners with current model as single item
-        setModelSpinner(spinnerOrchestratorModel, settings.orchestratorModel)
-        setModelSpinner(spinnerWorkerModel, settings.workerModel)
-
-        // LLM Params
-        sliderTemperature.value = settings.temperature
-        labelTemperature.text = String.format("%.1f", settings.temperature)
-        sliderMaxTokens.value = settings.maxOutputTokens.toFloat()
-        labelMaxTokens.text = settings.maxOutputTokens.toString()
-        sliderTopP.value = settings.topP
-        labelTopP.text = String.format("%.2f", settings.topP)
-        sliderTopK.value = settings.topK.toFloat()
-        labelTopK.text = settings.topK.toString()
 
         // Tool Toggles
         switchSms.isChecked = settings.toolSmsEnabled
@@ -405,67 +315,8 @@ class SettingsActivity : AppCompatActivity() {
         switchDeepResearch.isChecked = settings.toolDeepResearchEnabled
     }
 
-    private fun setModelSpinner(spinner: Spinner, currentModel: String) {
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            arrayOf(currentModel)
-        ).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        spinner.adapter = adapter
-        spinner.setSelection(0)
-    }
-
-    private fun refreshModels(target: String) {
-        val providerSpinner = if (target == "orchestrator") spinnerOrchestratorProvider else spinnerWorkerProvider
-        val modelSpinner = if (target == "orchestrator") spinnerOrchestratorModel else spinnerWorkerModel
-        val providerName = providerNames[providerSpinner.selectedItemPosition]
-
-        val apiKey = when (providerName) {
-            "gemini" -> editGeminiKey.text.toString()
-            "openrouter" -> editOpenRouterKey.text.toString()
-            else -> ""
-        }
-
-        if (apiKey.isBlank()) {
-            Toast.makeText(this, "Please enter an API key for $providerName first", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        lifecycleScope.launch {
-            try {
-                val provider = LlmProviderFactory.create(providerName, apiKey)
-                val models = provider.listModels()
-                val modelNames = models.map { it.id }.toTypedArray()
-
-                runOnUiThread {
-                    val adapter = ArrayAdapter(
-                        this@SettingsActivity,
-                        android.R.layout.simple_spinner_item,
-                        modelNames
-                    ).apply {
-                        setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                    }
-                    modelSpinner.adapter = adapter
-
-                    // Try to select the current model
-                    val currentModel = if (target == "orchestrator") currentSettings.orchestratorModel else currentSettings.workerModel
-                    val index = modelNames.indexOf(currentModel)
-                    if (index >= 0) modelSpinner.setSelection(index)
-
-                    Toast.makeText(this@SettingsActivity, "Loaded ${models.size} models", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(this@SettingsActivity, "Error loading models: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
     private fun getSettingsFromUI(): AppSettings {
-        return AppSettings(
+        return currentSettings.copy(
             geminiApiKey = editGeminiKey.text.toString().trim(),
             openRouterApiKey = editOpenRouterKey.text.toString().trim(),
             perplexityApiKey = editPerplexityKey.text.toString().trim(),
@@ -479,17 +330,7 @@ class SettingsActivity : AppCompatActivity() {
             azureTtsApiKey = editAzureKey.text.toString().trim(),
             azureTtsRegion = editAzureRegion.text.toString().trim(),
 
-            orchestratorProvider = providerNames[spinnerOrchestratorProvider.selectedItemPosition],
-            orchestratorModel = spinnerOrchestratorModel.selectedItem?.toString() ?: "gemini-2.0-flash",
-            workerProvider = providerNames[spinnerWorkerProvider.selectedItemPosition],
-            workerModel = spinnerWorkerModel.selectedItem?.toString() ?: "gemini-2.0-flash",
-
             deepResearchProvider = deepResearchProviderNames[spinnerDeepResearchProvider.selectedItemPosition],
-
-            temperature = sliderTemperature.value,
-            maxOutputTokens = sliderMaxTokens.value.toInt(),
-            topP = sliderTopP.value,
-            topK = sliderTopK.value.toInt(),
 
             toolSmsEnabled = switchSms.isChecked,
             toolAlarmEnabled = switchAlarm.isChecked,
@@ -517,6 +358,13 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        // Reload when returning from sub-activities to pick up changes
+        loadSettings()
+    }
+
     private fun openBatteryOptimizationSettings() {
         val intent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         startActivity(intent)
@@ -536,8 +384,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun openBackgroundLocationSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Background location must be requested via standard permission UI
-            // but for Android 11+ it must be "One time" -> "Allow in settings" flow
             Toast.makeText(this, "Wybierz 'Zezwalaj zawsze' w ustawieniach lokalizacji.", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", packageName, null)

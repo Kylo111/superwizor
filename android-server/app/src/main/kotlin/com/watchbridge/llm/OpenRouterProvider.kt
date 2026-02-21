@@ -143,6 +143,17 @@ class OpenRouterProvider(private val apiKey: String) : LlmProvider {
         put("temperature", settings.temperature)
         put("max_tokens", settings.maxOutputTokens)
         put("top_p", settings.topP)
+        
+        // OpenRouter reasoning injection
+        if (settings.reasoningEffort != null) {
+            put("reasoning", buildJsonObject {
+                if (settings.reasoningEffort == "none" || settings.reasoningEffort == "0") {
+                    put("max_tokens", 0)
+                } else {
+                    put("effort", settings.reasoningEffort)
+                }
+            })
+        }
     }
 
     private fun parseOpenAIResponse(response: kotlinx.serialization.json.JsonObject): LlmResponse {

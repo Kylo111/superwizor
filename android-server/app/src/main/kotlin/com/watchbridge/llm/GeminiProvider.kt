@@ -169,6 +169,11 @@ class GeminiProvider(private val apiKey: String) : LlmProvider {
             put("maxOutputTokens", settings.maxOutputTokens)
             put("topP", settings.topP)
             put("topK", settings.topK)
+            if (settings.thinkingBudget != null) {
+                put("thinkingConfig", buildJsonObject {
+                    put("thinkingBudget", settings.thinkingBudget)
+                })
+            }
         })
     }
 

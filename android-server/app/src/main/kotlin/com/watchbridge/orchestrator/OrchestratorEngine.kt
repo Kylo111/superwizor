@@ -225,11 +225,13 @@ class OrchestratorEngine(
 
     private fun createLlmSettings(settings: AppSettings): LlmSettings {
         return LlmSettings(
-            temperature = settings.temperature,
-            maxOutputTokens = settings.maxOutputTokens,
-            topP = settings.topP,
-            topK = settings.topK,
-            model = settings.orchestratorModel
+            temperature = settings.orchTemperature,
+            maxOutputTokens = settings.orchMaxOutputTokens,
+            topP = settings.orchTopP,
+            topK = settings.orchTopK,
+            model = settings.orchestratorModel,
+            reasoningEffort = settings.orchReasoningEffort.takeIf { it != "none" },
+            thinkingBudget = settings.orchThinkingBudget.takeIf { it != -1 }
         )
     }
 
