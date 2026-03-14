@@ -249,97 +249,97 @@ PROJECT: Check User Card `projects.current` and `projects.list`. Use matching pr
     ): String {
         val settings = context.settings
         
-        // Prepare tasks
-        // Prepare tasks
-        // Use Deferred<Result<...>> to capture success or failure
-        // Wait for both results
-        val (legacyResultTry, modularResultTry) = kotlinx.coroutines.coroutineScope {
-            val legacyDeferred = async {
-                try {
-                     Log.d(TAG, "Task A: Starting Legacy Web Search via $deepResearchProvider...")
-                     val res = when (deepResearchProvider) {
-                         "jina" -> {
-                             if (settings.jinaApiKey.isNotBlank()) {
-                                 JinaDeepSearchClient(settings.jinaApiKey).search(researchPrompt, reasoningEffort)
-                             } else {
-                                 throw IllegalStateException("Brak klucza Jina API")
-                             }
-                         }
-                         else -> { // perplexity
-                             if (settings.perplexityApiKey.isNotBlank()) {
-                                 PerplexityClient(settings.perplexityApiKey).search(researchPrompt, filters)
-                             } else {
-                                 throw IllegalStateException("Brak klucza Perplexity API")
-                             }
-                         }
-                     }
-                     Result.success(res)
-                } catch (e: Throwable) {
-                     Result.failure(e)
-                }
-            }
+        var legacyText = ""
+        var legacySources = emptyList<String>()
+        var modularDocs = emptyList<com.watchbridge.research.pipeline.ScrapedDocument>()
+        
+        var primaryError: String? = null
+        var modularError: String? = null
+        var groundingError: String? = null
 
-            val modularDeferred = async {
-                try {
-                    if (useNewPipeline) {
-                        Log.d(TAG, "Task B: Starting Modular Pipeline (Serper+Firecrawl)...")
-                        val orchestrator = com.watchbridge.research.pipeline.DeepResearchOrchestrator(settings)
-                        val res = orchestrator.gatherResearch(
-                            prompt = researchPrompt,
-                            recencyFilter = filters.searchRecencyFilter
-                        ) { status -> Log.d(TAG, "Modular Status: $status") }
-                        Result.success(res)
+        // Pass 1: Try Primary Provider (Perplexity/Jina)
+        try {
+            Log.d(TAG, "Pass 1: Starting Primary Web Search via $deepResearchProvider...")
+            val res = when (deepResearchProvider) {
+                "jina" -> {
+                    if (settings.jinaApiKey.isNotBlank()) {
+                        JinaDeepSearchClient(settings.jinaApiKey).search(researchPrompt, reasoningEffort)
                     } else {
-                        Result.failure(IllegalStateException("Brak kluczy Serper/Firecrawl - pominięto Modular Pipeline"))
+                        throw IllegalStateException("Brak klucza Jina API")
                     }
-                } catch (e: Throwable) {
-                    Result.failure(e)
+                }
+                else -> { // perplexity
+                    if (settings.perplexityApiKey.isNotBlank()) {
+                        PerplexityClient(settings.perplexityApiKey).search(researchPrompt, filters)
+                    } else {
+                        throw IllegalStateException("Brak klucza Perplexity API")
+                    }
                 }
             }
-            
-            Pair(legacyDeferred.await(), modularDeferred.await())
+            legacyText = res.first
+            legacySources = res.second
+        } catch (e: Exception) {
+            primaryError = "Primary ($deepResearchProvider) zawiódł: ${e.message}"
+            Log.w(TAG, primaryError)
         }
 
-        val legacyResult = legacyResultTry.getOrNull()
-        val modularDocs: List<com.watchbridge.research.pipeline.ScrapedDocument> = modularResultTry.getOrDefault(emptyList())
+        // Pass 2: Fallback to Modular Pipeline if Primary Failed and Keys Are Present
+        val hasNewPipelineKeys = settings.serperApiKey.isNotBlank() && settings.firecrawlApiKey.isNotBlank()
+        
+        // We run Modular if:
+        // 1. Primary failed, OR
+        // 2. The user explicitly chose NOT perplexity, but we still have Serper/Firecrawl
+        val shouldRunModular = (legacyText.isBlank() && hasNewPipelineKeys) || useNewPipeline
 
-        // Validate results with detailed explanation from exceptions
-        if (legacyResult == null && modularDocs.isEmpty()) {
-            val legacyError = legacyResultTry.exceptionOrNull()?.message ?: "Nieznany błąd Legacy"
-            val modularError = modularResultTry.exceptionOrNull()?.message ?: "Nieznany błąd Modular"
-            
-            val msg = "RAPORT NIEUDANY. Obie ścieżki badawcze zawiodły.\n" +
-                      "1. Legacy ($deepResearchProvider): $legacyError\n" +
-                      "2. Modular: $modularError"
-            Log.e(TAG, msg)
-            throw RuntimeException(msg)
+        if (shouldRunModular) {
+            try {
+                Log.d(TAG, "Pass 2: Starting Modular Pipeline (Serper+Firecrawl) as fallback or explicit choice...")
+                val orchestrator = com.watchbridge.research.pipeline.DeepResearchOrchestrator(settings)
+                modularDocs = orchestrator.gatherResearch(
+                    prompt = researchPrompt,
+                    recencyFilter = filters.searchRecencyFilter
+                ) { status -> Log.d(TAG, "Modular Status: $status") }
+            } catch (e: Exception) {
+                modularError = "Modular Fallback zawiódł: ${e.message}"
+                Log.w(TAG, modularError)
+            }
         }
 
-        val (legacyText, legacySources) = legacyResult ?: ("" to emptyList<String>())
-        val modularSources = modularDocs.map { it.url }
-        val allSources = (legacySources + modularSources).distinct()
-
-        Log.i(TAG, "Research Complete. Legacy sources: ${legacySources.size}, Modular docs: ${modularDocs.size}. Combined sources: ${allSources.size}")
-
-        // ── Phase 2: Gemini Grounding (Optional Enhancement) ──
-        // We can keep this if configured, adds Google Search grounding
+        // Pass 3: Gemini Grounding (Always run if we have a key, acts as ultimate safety net)
         var groundingText = ""
         var groundingSources = emptyList<String>()
         if (settings.geminiApiKey.isNotBlank()) {
             try {
-                Log.d(TAG, "Phase 2: Gemini grounding search...")
+                Log.d(TAG, "Pass 3: Gemini grounding search...")
                 val client = GeminiGroundingClient(settings.geminiApiKey)
                 val (gt, gs) = client.searchWithGrounding(researchPrompt)
                 groundingText = gt
                 groundingSources = gs
             } catch (e: Exception) {
-               Log.w(TAG, "Phase 2 SKIPPED — Gemini grounding failed: ${e.message}")
+               groundingError = "Phase 3 SKIPPED — Gemini grounding failed: ${e.message}"
+               Log.w(TAG, groundingError)
             }
         }
 
-        // ── Phase 3: Synthesis ──
-    // ── Phase 3: Synthesis ──
-        Log.i(TAG, "Phase 3: Synthesizing Combined Report...")
+        // Validate results: If absolutely everything is completely empty, then we failed.
+        if (legacyText.isBlank() && modularDocs.isEmpty() && groundingText.isBlank()) {
+            val msg = buildString {
+                appendLine("RAPORT NIEUDANY. Wszystkie systemy (Primary, Modular, Grounding) zawiodły.")
+                appendLine("Powód 1 (Primary): ${primaryError ?: "Nie uruchamiano/Brak danych"}")
+                appendLine("Powód 2 (Modular): ${modularError ?: "Nie uruchamiano/Brak danych (puste wyniki)"}")
+                appendLine("Powód 3 (Grounding): ${groundingError ?: "Nie uruchamiano/Brak klucza Gemini"}")
+            }
+            Log.e(TAG, msg)
+            throw RuntimeException(msg)
+        }
+
+        val modularSources = modularDocs.map { it.url }
+        val allSources = (legacySources + modularSources).distinct()
+
+        Log.i(TAG, "Research Complete. Legacy sources: ${legacySources.size}, Modular docs: ${modularDocs.size}, Grounding sources: ${groundingSources.size}. Combined sources: ${allSources.size}")
+
+        // ── Phase 4: Synthesis ──
+        Log.i(TAG, "Phase 4: Synthesizing Combined Report...")
         
         // Sanitize prompt for synthesis to avoid "leakage" of audio instructions into the text report
         // If the user said "Research X and make a podcast", we want the report to just be about X.

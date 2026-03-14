@@ -22,16 +22,16 @@ description: List of unused, dead, or stub code in the WatchBridge codebase. DO 
 | `res/layout/activity_messages.xml` | Layout | Used only by `MessagesActivity`. |
 | `res/layout/item_message.xml` | Layout | Used only by `MessagesAdapter`. |
 
-## Debug / Test Scripts (Project Root)
+## Debug / Test Scripts (Archived)
 
-Not CI-integrated. One-off iteration scripts:
+Not CI-integrated. One-off iteration scripts (now in `archive/`):
 
-- `parse_debug.py` / `_v2` / `_v3` / `_v4`
-- `test_audio_worker.py` through `_v5`
-- `test_json.py` / `2` / `3` / `4`
-- `test_prompt.py` / `_direct` / `_v2`
-- `tts_test.py`, `test_podcast.mp3`
-- `android-server/test_azure_tts.py`, `verify_api_keys.py`, `trigger_mock_wakeup.sh`
+- `archive/parse_debug.py` / `_v2` / `_v3` / `_v4`
+- `archive/test_audio_worker.py` through `_v5`
+- `archive/test_json.py` / `2` / `3` / `4`
+- `archive/test_prompt.py` / `_direct` / `_v2`
+- `archive/tts_test.py`, `archive/test_podcast.mp3`
+- `archive/android-server/test_azure_tts.py`, `archive/android-server/verify_api_keys.py`, `archive/android-server/trigger_mock_wakeup.sh`
 
 ## Commented-Out Code
 

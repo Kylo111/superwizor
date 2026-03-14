@@ -80,7 +80,7 @@ class WatchBridgeService : Service() {
         const val ACTION_STOP_AUDIO = "com.watchbridge.ACTION_STOP_AUDIO"
         const val EXTRA_FILE_PATH = "extra_file_path"
         const val KEY_TEXT_REPLY = "key_text_reply"
-        private const val WAKELOCK_TIMEOUT_MS = 30L * 60 * 1000
+        private const val WAKELOCK_TIMEOUT_MS = 120L * 60 * 1000 // 2 hours
         private const val RESTART_DELAY_MS = 5_000L
     }
 
@@ -511,7 +511,10 @@ class WatchBridgeService : Service() {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchBridge::WakeLock")
             refreshWakeLock()
-            logToFile("Service started successfully")
+
+            // Schedule periodic keep-alive alarm (setAlarmClock — survives Doze + MIUI)
+            ServiceGuardReceiver.schedule(this)
+            logToFile("Service started successfully (guard alarm scheduled)")
         } catch (e: Throwable) {
             logToFile("CRITICAL ERROR in onCreate: ${e.message}")
             Log.e(TAG, "CRITICAL ERROR in onCreate", e)
@@ -536,6 +539,7 @@ class WatchBridgeService : Service() {
         Log.w(TAG, "onDestroy — scheduling self-restart")
         server?.stop(1000, 2000)
         wakeLock?.let { if (it.isHeld) it.release() }
+        // Don't cancel the guard alarm — let it restart us if we die
         scheduleRestart()
         super.onDestroy()
     }

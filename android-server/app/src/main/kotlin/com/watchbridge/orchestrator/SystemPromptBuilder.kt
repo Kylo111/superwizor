@@ -148,6 +148,11 @@ When handling `deep_research`:
 
 3. **EXACT TIMES**:
    - If `get_directions` returns specific times (e.g. "14:02"), use them EXACTLY. Do not say "soon".
+
+4. **PUBLIC TRANSPORT (`get_directions`)**:
+   - For bus/train schedules, departure times, or route planning — ALWAYS call `get_directions`.
+   - NEVER answer transit schedule questions from memory. You do NOT know real-time schedules.
+   - If the tool is unavailable or fails, say: "Nie mam dostępu do rozkładów jazdy. Włącz narzędzie Transport w ustawieniach."
         """.trimIndent())
     }
 }

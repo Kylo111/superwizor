@@ -130,10 +130,35 @@ class GetDirectionsTool : Tool {
             val destination = args["destination"]?.jsonPrimitive?.content
                 ?: return ToolResult.failure("Missing destination")
             val mode = args["mode"]?.jsonPrimitive?.content ?: "transit"
+            val departureTimeParam = args["departure_time"]?.jsonPrimitive?.content
 
             val apiKey = context.settings.googleDirectionsApiKey
             if (apiKey.isBlank()) {
                 return ToolResult.failure("Missing Google Directions API Key")
+            }
+
+            // Parse departure_time: "HH:MM" → Unix timestamp, or default to "now"
+            val departureTimeValue = if (!departureTimeParam.isNullOrBlank()) {
+                try {
+                    val parts = departureTimeParam.split(":")
+                    if (parts.size == 2) {
+                        val cal = java.util.Calendar.getInstance()
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, parts[0].toInt())
+                        cal.set(java.util.Calendar.MINUTE, parts[1].toInt())
+                        cal.set(java.util.Calendar.SECOND, 0)
+                        // If the time is in the past today, move to tomorrow
+                        if (cal.timeInMillis < System.currentTimeMillis()) {
+                            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                        }
+                        (cal.timeInMillis / 1000).toString()
+                    } else {
+                        "now"
+                    }
+                } catch (_: Exception) {
+                    "now"
+                }
+            } else {
+                "now"
             }
 
             val url = "https://maps.googleapis.com/maps/api/directions/json?" +
@@ -141,7 +166,8 @@ class GetDirectionsTool : Tool {
                 "&destination=${Uri.encode(destination)}" +
                 "&mode=$mode" +
                 "&language=pl" +
-                "&departure_time=now" +
+                "&departure_time=$departureTimeValue" +
+                "&alternatives=true" +
                 "&key=$apiKey"
 
             val response: JsonObject = client.get(url).body()
@@ -152,53 +178,54 @@ class GetDirectionsTool : Tool {
                 return ToolResult.failure("No route found ($status)")
             }
 
-            val leg = routes[0].jsonObject["legs"]?.jsonArray?.get(0)?.jsonObject
-                ?: return ToolResult.failure("No route data")
-
-            val duration = leg["duration"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
-            val distance = leg["distance"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
-            val startAddr = leg["start_address"]?.jsonPrimitive?.content ?: origin
-            val endAddr = leg["end_address"]?.jsonPrimitive?.content ?: destination
-
-            // Extract departure/arrival times
-            val departureTime = leg["departure_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
-            val arrivalTime = leg["arrival_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
-
-            val steps = leg["steps"]?.jsonArray?.mapNotNull { step ->
-                val stepObj = step.jsonObject
-                val instruction = stepObj["html_instructions"]?.jsonPrimitive?.content
-                    ?.replace(Regex("<[^>]*>"), "") // strip HTML
-                val stepDuration = stepObj["duration"]?.jsonObject?.get("text")?.jsonPrimitive?.content
-                val transitDetails = stepObj["transit_details"]?.jsonObject
-                val line = transitDetails?.get("line")?.jsonObject
-                val lineName = line?.get("short_name")?.jsonPrimitive?.content
-                    ?: line?.get("name")?.jsonPrimitive?.content
-
-                // Extract per-step departure/arrival
-                val stepDepartTime = transitDetails?.get("departure_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
-                val stepArriveTime = transitDetails?.get("arrival_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
-                val departStop = transitDetails?.get("departure_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
-                val arriveStop = transitDetails?.get("arrival_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
-                val numStops = transitDetails?.get("num_stops")?.jsonPrimitive?.content
-
-                if (lineName != null) {
-                    val timeInfo = if (stepDepartTime != null && stepArriveTime != null) " [$stepDepartTime → $stepArriveTime]" else ""
-                    val stopsInfo = if (numStops != null) " ($numStops stops)" else ""
-                    val fromTo = if (departStop != null && arriveStop != null) " from $departStop to $arriveStop" else ""
-                    "🚌 $lineName:$timeInfo$fromTo$stopsInfo ($stepDuration)"
-                } else {
-                    "🚶 $instruction ($stepDuration)"
-                }
-            }
-
             val result = buildString {
-                appendLine("🗺 Route: $startAddr → $endAddr")
-                if (departureTime != null) appendLine("🕐 Dep: $departureTime")
-                if (arrivalTime != null) appendLine("🏁 Arr: $arrivalTime")
-                appendLine("⏱ Duration: $duration | 📏 Distance: $distance")
-                if (steps != null) {
-                    appendLine("\nSteps:")
-                    steps.forEach { appendLine("  $it") }
+                routes.forEachIndexed { idx, route ->
+                    val leg = route.jsonObject["legs"]?.jsonArray?.get(0)?.jsonObject
+                        ?: return@forEachIndexed
+
+                    val duration = leg["duration"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
+                    val distance = leg["distance"]?.jsonObject?.get("text")?.jsonPrimitive?.content ?: "?"
+                    val startAddr = leg["start_address"]?.jsonPrimitive?.content ?: origin
+                    val endAddr = leg["end_address"]?.jsonPrimitive?.content ?: destination
+
+                    val departureTime = leg["departure_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
+                    val arrivalTime = leg["arrival_time"]?.jsonObject?.get("text")?.jsonPrimitive?.content
+
+                    val steps = leg["steps"]?.jsonArray?.mapNotNull { step ->
+                        val stepObj = step.jsonObject
+                        val instruction = stepObj["html_instructions"]?.jsonPrimitive?.content
+                            ?.replace(Regex("<[^>]*>"), "") // strip HTML
+                        val stepDuration = stepObj["duration"]?.jsonObject?.get("text")?.jsonPrimitive?.content
+                        val transitDetails = stepObj["transit_details"]?.jsonObject
+                        val line = transitDetails?.get("line")?.jsonObject
+                        val lineName = line?.get("short_name")?.jsonPrimitive?.content
+                            ?: line?.get("name")?.jsonPrimitive?.content
+
+                        val stepDepartTime = transitDetails?.get("departure_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
+                        val stepArriveTime = transitDetails?.get("arrival_time")?.jsonObject?.get("text")?.jsonPrimitive?.content
+                        val departStop = transitDetails?.get("departure_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
+                        val arriveStop = transitDetails?.get("arrival_stop")?.jsonObject?.get("name")?.jsonPrimitive?.content
+                        val numStops = transitDetails?.get("num_stops")?.jsonPrimitive?.content
+
+                        if (lineName != null) {
+                            val timeInfo = if (stepDepartTime != null && stepArriveTime != null) " [$stepDepartTime → $stepArriveTime]" else ""
+                            val stopsInfo = if (numStops != null) " ($numStops stops)" else ""
+                            val fromTo = if (departStop != null && arriveStop != null) " from $departStop to $arriveStop" else ""
+                            "🚌 $lineName:$timeInfo$fromTo$stopsInfo ($stepDuration)"
+                        } else {
+                            "🚶 $instruction ($stepDuration)"
+                        }
+                    }
+
+                    if (idx > 0) appendLine()
+                    appendLine("🗺 Option ${idx + 1}: $startAddr → $endAddr")
+                    if (departureTime != null) appendLine("🕐 Dep: $departureTime")
+                    if (arrivalTime != null) appendLine("🏁 Arr: $arrivalTime")
+                    appendLine("⏱ Duration: $duration | 📏 Distance: $distance")
+                    if (steps != null) {
+                        appendLine("Steps:")
+                        steps.forEach { appendLine("  $it") }
+                    }
                 }
             }
 

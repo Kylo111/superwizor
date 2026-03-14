@@ -25,6 +25,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.watchbridge.R
 import com.watchbridge.settings.AppSettings
 import com.watchbridge.settings.SettingsManager
+import com.watchbridge.util.VendorBatteryHelper
 import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
@@ -68,6 +69,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnMemoryInspector: MaterialButton
     private lateinit var btnSave: MaterialButton
     private lateinit var btnBatteryOptimization: MaterialButton
+    private lateinit var btnVendorBattery: MaterialButton
     private lateinit var btnOverlayPermission: MaterialButton
     private lateinit var btnBackgroundLocation: MaterialButton
     private lateinit var btnExportSettings: MaterialButton
@@ -147,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
         btnMemoryInspector = findViewById(R.id.btnMemoryInspector)
         btnSave = findViewById(R.id.btnSave)
         btnBatteryOptimization = findViewById(R.id.btnBatteryOptimization)
+        btnVendorBattery = findViewById(R.id.btnVendorBattery)
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
         btnBackgroundLocation = findViewById(R.id.btnBackgroundLocation)
         btnExportSettings = findViewById(R.id.btnExportSettings)
@@ -188,6 +191,10 @@ class SettingsActivity : AppCompatActivity() {
 
         btnBatteryOptimization.setOnClickListener {
             openBatteryOptimizationSettings()
+        }
+
+        btnVendorBattery.setOnClickListener {
+            showVendorBatteryDialog()
         }
 
         btnOverlayPermission.setOnClickListener {
@@ -368,6 +375,34 @@ class SettingsActivity : AppCompatActivity() {
     private fun openBatteryOptimizationSettings() {
         val intent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         startActivity(intent)
+    }
+
+    private fun showVendorBatteryDialog() {
+        val vendorInfo = VendorBatteryHelper.getVendorInfo()
+        if (vendorInfo == null) {
+            Toast.makeText(
+                this,
+                "Twój producent (${android.os.Build.MANUFACTURER}) nie wymaga dodatkowych ustawień.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(vendorInfo.vendorName)
+            .setMessage(vendorInfo.instructions)
+            .setPositiveButton("Otwórz ustawienia") { _, _ ->
+                if (!VendorBatteryHelper.tryOpenVendorBatterySettings(this)) {
+                    Toast.makeText(
+                        this,
+                        "Nie udało się otworzyć ustawień producenta. Otwórz ręcznie.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNegativeButton("Zamknij", null)
+            .create()
+        dialog.show()
     }
 
     private fun openOverlaySettings() {

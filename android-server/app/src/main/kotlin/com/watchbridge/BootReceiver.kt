@@ -11,6 +11,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val serviceIntent = Intent(context, WatchBridgeService::class.java)
                 context.startForegroundService(serviceIntent)
+                // Also restart the guard alarm chain
+                ServiceGuardReceiver.schedule(context)
             } catch (e: Exception) {
                 Log.e("BootReceiver", "Failed to start WatchBridgeService on boot", e)
             }

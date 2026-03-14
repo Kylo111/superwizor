@@ -56,6 +56,11 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".ServiceGuardReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <activity
             android:name=".ui.ChatActivity"
             android:exported="true"

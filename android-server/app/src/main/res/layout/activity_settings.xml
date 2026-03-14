@@ -437,6 +437,14 @@
                 android:layout_marginBottom="8dp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVendorBattery"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="⚡ Vendor Battery Settings (Xiaomi/Samsung/…)"
+                android:layout_marginBottom="8dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOverlayPermission"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"

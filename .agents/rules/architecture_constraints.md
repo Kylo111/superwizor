@@ -34,8 +34,8 @@ description: Critical architectural constraints and contracts for the WatchBridg
 
 - `startForeground()` MUST be called within 5s of `onCreate()` or `ForegroundServiceDidNotStartInTimeException`.
 - **3 notification channels** required: `CHANNEL_ID` (status), `NEW_MESSAGE_CHANNEL_ID` (messages), `MEDIA_CHANNEL_ID` (audio).
-- **Self-restart chain**: `onDestroy()` + `onTaskRemoved()` → `scheduleRestart()` (AlarmManager). `ServiceWatchdog` → 15-min backup. `BootReceiver` → device reboot. Removing ANY degrades reliability.
-- WakeLock: Service = 30 min partial. AsyncTaskManager = 45 min per task.
+- **3-layer restart chain**: (1) `ServiceGuardReceiver` — `setAlarmClock()` every 20 min, highest priority, survives Doze + MIUI. (2) `ServiceWatchdog` — WorkManager 15-min backup. (3) `BootReceiver` — device reboot. Both `onDestroy()` and `onTaskRemoved()` also call `scheduleRestart()` via `setExactAndAllowWhileIdle()`. Removing ANY degrades reliability.
+- WakeLock: Service = 2 hours partial. AsyncTaskManager = 45 min per task.
 
 ## 🚨 LLM Provider Contract
 

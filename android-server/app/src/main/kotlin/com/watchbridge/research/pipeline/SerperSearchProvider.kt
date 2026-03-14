@@ -105,7 +105,7 @@ class SerperSearchProvider(private val apiKey: String) : SearchProvider {
         } catch (e: Exception) {
             Log.e(TAG, "Search failed", e)
             println("DEBUG: Search exception: ${e.message}")
-            return emptyList()
+            throw e
         }
     }
 }
